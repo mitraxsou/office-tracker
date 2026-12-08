@@ -9,6 +9,7 @@ const links = [
   { href: "/admin/account-requests", label: "Account requests", key: "account-requests" as const },
   { href: "/admin/visit-reports", label: "Corrections", key: "corrections" as const },
   { href: "/admin/users", label: "Users & tokens", key: "users" as const },
+  { href: "/admin/locations", label: "Locations", key: "locations" as const },
   { href: "/admin/audit", label: "Audit", key: "audit" as const },
   { href: "/admin/settings", label: "Global settings", key: "settings" as const },
   { href: "/admin/guide", label: "Admin guide", key: "guide" as const },
@@ -23,6 +24,7 @@ export function AdminSubNav({
     | "account-requests"
     | "corrections"
     | "users"
+    | "locations"
     | "audit"
     | "settings"
     | "guide";

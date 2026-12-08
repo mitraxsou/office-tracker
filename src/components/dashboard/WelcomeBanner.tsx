@@ -11,6 +11,8 @@ import {
 import {
   dayCountsAsVisited,
   describeMonthlyDayJourney,
+  formatPointsHint,
+  pointsToGoLabel,
 } from "@/lib/monthly-progress";
 
 type WelcomeBannerProps = {
@@ -22,6 +24,12 @@ type WelcomeBannerProps = {
   qualifyingDays: number;
   monthlyDaysTarget: number;
   todayMetTarget: boolean;
+  /** Points fields. Only used when scoringMode is "points" (months from the points start month). */
+  scoringMode?: "days" | "points";
+  pointsEarned?: number;
+  pointsTarget?: number;
+  /** Base office rule for the hint, for example "Pune day = 4 points". */
+  pointsDayRule?: string | null;
 };
 
 /**
@@ -38,6 +46,10 @@ export function WelcomeBanner({
   qualifyingDays,
   monthlyDaysTarget,
   todayMetTarget,
+  scoringMode = "days",
+  pointsEarned = 0,
+  pointsTarget = 0,
+  pointsDayRule = null,
 }: WelcomeBannerProps) {
   const [greeting, setGreeting] = useState(initialGreeting);
   const [status, setStatus] = useState(initialStatus);
@@ -101,7 +113,17 @@ export function WelcomeBanner({
 
   const displayGreeting = mounted ? greeting : initialGreeting;
   const displayStatus = mounted ? status : initialStatus;
-  const slotCount = Math.min(31, Math.max(1, journey.monthlyDaysTarget));
+  const pointsMode = scoringMode === "points" && pointsTarget > 0;
+  const scoreDone = pointsMode ? pointsEarned : journey.qualifyingDays;
+  const scoreTarget = pointsMode ? pointsTarget : journey.monthlyDaysTarget;
+  const scoreUnit = pointsMode ? "points" : "days";
+  const toGoLabel = pointsMode
+    ? pointsToGoLabel(pointsEarned, pointsTarget)
+    : journey.daysToGoLabel;
+  const targetMet = pointsMode ? pointsEarned >= pointsTarget : journey.monthTargetMet;
+  // Points months do not show the "Nth day ongoing" label, because a day is worth office points.
+  const ongoingLabel = pointsMode ? null : journey.ongoingLabel;
+  const slotCount = Math.min(31, Math.max(1, scoreTarget));
 
   return (
     <section
@@ -114,13 +136,18 @@ export function WelcomeBanner({
             {displayGreeting}
           </p>
           <p className="mt-0.5 text-sm text-muted">{displayStatus}</p>
-          {journey.ongoingLabel ? (
+          {ongoingLabel ? (
             <p className="mt-1.5 text-sm font-medium text-accent">
-              {journey.ongoingLabel}
+              {ongoingLabel}
               <span className="font-normal text-muted">
                 {" "}
                 · covering today toward {journey.monthlyDaysTarget} days
               </span>
+            </p>
+          ) : null}
+          {pointsMode ? (
+            <p className="mt-1.5 text-sm text-muted">
+              {formatPointsHint({ pointsEarned, pointsTarget, dayRule: pointsDayRule })}
             </p>
           ) : null}
         </div>
@@ -130,17 +157,17 @@ export function WelcomeBanner({
             <div className="flex items-baseline justify-between gap-2">
               <p className="text-xs font-medium tabular-nums text-muted">
                 <span className="text-sm text-[var(--foreground)]">
-                  {journey.qualifyingDays}
+                  {scoreDone}
                 </span>
                 {" / "}
-                {journey.monthlyDaysTarget} days
+                {scoreTarget} {scoreUnit}
               </p>
               <p
                 className={`text-[11px] font-medium ${
-                  journey.monthTargetMet ? "text-[var(--success)]" : "text-accent"
+                  targetMet ? "text-[var(--success)]" : "text-accent"
                 }`}
               >
-                {journey.daysToGoLabel}
+                {toGoLabel}
               </p>
             </div>
 
@@ -148,17 +175,19 @@ export function WelcomeBanner({
               className="month-day-track mt-2"
               style={{ ["--month-day-count" as string]: String(slotCount) }}
               role="img"
-              aria-label={`${journey.qualifyingDays} of ${journey.monthlyDaysTarget} office days complete. ${journey.daysToGoLabel}.${
-                journey.ongoingLabel ? ` ${journey.ongoingLabel}.` : ""
+              aria-label={`${scoreDone} of ${scoreTarget} office ${scoreUnit} complete. ${toGoLabel}.${
+                ongoingLabel ? ` ${ongoingLabel}.` : ""
               }`}
             >
               {Array.from({ length: slotCount }, (_, index) => {
                 const dayNumber = index + 1;
-                const done = dayNumber <= journey.qualifyingDays;
+                const done = dayNumber <= scoreDone;
                 const ongoing =
+                  !pointsMode &&
                   journey.ongoingDayNumber === dayNumber &&
                   !journey.todayAlreadyQualified;
                 const securedToday =
+                  !pointsMode &&
                   journey.todayAlreadyQualified &&
                   journey.ongoingDayNumber === dayNumber;
                 return (

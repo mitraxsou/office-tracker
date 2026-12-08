@@ -15,9 +15,17 @@ const BASE_HELP_NAV: SectionNavItem[] = [
   { id: "admin", label: "Admin notes" },
 ];
 
-export function getHelpNavItems(isAdmin: boolean): SectionNavItem[] {
-  if (isAdmin) return BASE_HELP_NAV;
-  return BASE_HELP_NAV.filter((item) => item.id !== "admin");
+const PLANNER_HELP_NAV_ITEM: SectionNavItem = { id: "planner", label: "Office planner" };
+
+/** The planner entry is shown only while the planner feature is on. */
+export function getHelpNavItems(isAdmin: boolean, plannerEnabled = false): SectionNavItem[] {
+  const items = plannerEnabled
+    ? BASE_HELP_NAV.flatMap((item) =>
+        item.id === "daily-use" ? [item, PLANNER_HELP_NAV_ITEM] : [item],
+      )
+    : BASE_HELP_NAV;
+  if (isAdmin) return items;
+  return items.filter((item) => item.id !== "admin");
 }
 
 export function resolveHelpHash(rawHash: string): { activeId: string; scrollToId?: string } | null {

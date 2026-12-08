@@ -6,6 +6,8 @@ import { getTodaySummary, getPulseStats } from "@/lib/heartbeat-service";
 import { maybeDispatchHeartbeatAlerts } from "@/lib/heartbeat-alerts";
 import { getUserHoursTarget, getAppConfig, getEffectiveAgentStaleGraceHours } from "@/lib/app-config";
 import { getMonthlyProgress, getYearCompliance } from "@/lib/monthly-progress-server";
+import { getCurrentBaseOffice } from "@/lib/planner/base-office-service";
+import { formatBaseOfficeDayRule } from "@/lib/monthly-progress";
 import { getNotificationPrefs } from "@/lib/notification-prefs-server";
 import {
   getApprovedExemptionsForUser,
@@ -22,6 +24,11 @@ import { DashboardHeroSummary } from "@/components/dashboard/DashboardHeroSummar
 import { DashboardAlerts } from "@/components/dashboard/DashboardAlerts";
 import { DashboardDetailsPanel } from "@/components/dashboard/DashboardDetailsPanel";
 import { DashboardSyncRefresh } from "@/components/dashboard/DashboardSyncRefresh";
+import { BaseOfficeBanner } from "@/components/BaseOfficeBanner";
+import { TodayOfficeControl } from "@/components/dashboard/TodayOfficeControl";
+import { TomorrowCard } from "@/components/dashboard/TomorrowCard";
+import { isPlannerEnabled } from "@/lib/planner/feature-flags";
+import { hasPresenceToday } from "@/lib/planner/today-tag-service";
 import {
   deviceRegistrationReferenceAt,
   getLastOfficeActivityAt,
@@ -69,7 +76,17 @@ export default async function DashboardPage() {
     new Date(),
     undefined,
     approvedExemptions,
+    {
+      monthlyPointsTarget: config.monthlyPointsTarget,
+      pointsStartMonthKey: config.pointsStartMonthKey,
+    },
   );
+  // "Pune day = 4 points" hint, only for points months.
+  const baseOffice =
+    monthlyProgress.scoringMode === "points"
+      ? await getCurrentBaseOffice(user.id, user.timezone)
+      : null;
+  const pointsDayRule = formatBaseOfficeDayRule(baseOffice?.locationName, baseOffice?.pointsPerDay);
   const yearCompliance = await getYearCompliance(
     user.id,
     user.timezone,
@@ -196,12 +213,22 @@ export default async function DashboardPage() {
     period: greetingPeriod,
   });
   const syncRevision = await loadTodaySyncRevisionForUser(user.id, user.agentDevices);
+  // Planner cards. Today's office needs presence today, the same rule the API enforces.
+  const plannerOn = isPlannerEnabled();
+  const showTodayOffice =
+    plannerOn &&
+    hasPresenceToday({
+      inOfficeNow: summary.inOfficeNow,
+      totalHours: summary.totalHours,
+      liveHours: summary.liveHours,
+    });
 
   return (
     <>
       <AppNav />
       <main className="mx-auto max-w-5xl space-y-4 px-4 py-6">
         <DashboardSyncRefresh initialRevision={syncRevision} />
+        <BaseOfficeBanner userId={user.id} timezone={user.timezone} />
         <DashboardAlerts
           agentNeverConnected={agentNeverConnected}
           ssidMissing={ssidMissing}
@@ -223,6 +250,10 @@ export default async function DashboardPage() {
           qualifyingDays={monthlyProgress.qualifyingDays}
           monthlyDaysTarget={monthlyProgress.monthlyDaysTarget}
           todayMetTarget={summary.metTarget}
+          scoringMode={monthlyProgress.scoringMode}
+          pointsEarned={monthlyProgress.pointsEarned}
+          pointsTarget={monthlyProgress.pointsTarget}
+          pointsDayRule={pointsDayRule}
         />
 
         <DeskClockPanel
@@ -270,6 +301,15 @@ export default async function DashboardPage() {
           openVisitSsid={openVisit?.ssid ?? null}
         />
 
+        {plannerOn && (
+          <div className={`grid gap-4 ${showTodayOffice ? "lg:grid-cols-2" : ""}`}>
+            {showTodayOffice && (
+              <TodayOfficeControl baseOfficeName={baseOffice?.officeName ?? null} />
+            )}
+            <TomorrowCard />
+          </div>
+        )}
+
         <div className="grid gap-4 lg:grid-cols-2">
           <MonthlyProgressMeter
             qualifyingDays={monthlyProgress.qualifyingDays}
@@ -280,6 +320,10 @@ export default async function DashboardPage() {
             todayMetTarget={summary.metTarget}
             inOfficeNow={summary.inOfficeNow}
             todayHours={summary.liveHours}
+            scoringMode={monthlyProgress.scoringMode}
+            pointsEarned={monthlyProgress.pointsEarned}
+            pointsTarget={monthlyProgress.pointsTarget}
+            pointsDayRule={pointsDayRule}
             compact
           />
           <YearComplianceMeter

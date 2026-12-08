@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   fiscalYearEndMonthForStart,
@@ -11,10 +12,14 @@ import {
   ADMIN_SETTINGS_HASH,
   hashOpensAdvancedAgentOptions,
 } from "@/lib/admin-settings-hash";
+import { buildPlannerSettingsPatch } from "@/lib/planner/admin-ui-helpers";
 
 export function AdminSettingsForm({
   hoursTarget,
   monthlyDaysTarget,
+  monthlyPointsTarget,
+  pointsStartMonthKey,
+  plannerReleasedToAll,
   officeSsids,
   maxDevicesPerUser,
   pendingTokenTtlDays,
@@ -28,6 +33,9 @@ export function AdminSettingsForm({
 }: {
   hoursTarget: number;
   monthlyDaysTarget: number;
+  monthlyPointsTarget: number;
+  pointsStartMonthKey: string;
+  plannerReleasedToAll: boolean;
   officeSsids: string[];
   maxDevicesPerUser: number;
   pendingTokenTtlDays: number;
@@ -42,6 +50,9 @@ export function AdminSettingsForm({
   const router = useRouter();
   const [target, setTarget] = useState(hoursTarget);
   const [daysTarget, setDaysTarget] = useState(monthlyDaysTarget);
+  const [pointsTarget, setPointsTarget] = useState(monthlyPointsTarget);
+  const [pointsStartMonth, setPointsStartMonth] = useState(pointsStartMonthKey);
+  const [releasedToAll, setReleasedToAll] = useState(plannerReleasedToAll);
   const [ssidText, setSsidText] = useState(officeSsids.join("\n"));
   const [maxDevices, setMaxDevices] = useState(maxDevicesPerUser);
   const [tokenTtl, setTokenTtl] = useState(pendingTokenTtlDays);
@@ -85,6 +96,17 @@ export function AdminSettingsForm({
     setError(null);
     setSaved(false);
 
+    const planner = buildPlannerSettingsPatch({
+      monthlyPointsTarget: pointsTarget,
+      pointsStartMonthKey: pointsStartMonth,
+      plannerReleasedToAll: releasedToAll,
+    });
+    if (!planner.ok) {
+      setLoading(false);
+      setError(planner.error);
+      return;
+    }
+
     const ssidList = ssidText
       .split(/[\n,]+/)
       .map((s) => s.trim())
@@ -96,6 +118,9 @@ export function AdminSettingsForm({
       body: JSON.stringify({
         hoursTarget: target,
         monthlyDaysTarget: daysTarget,
+        monthlyPointsTarget: planner.value.monthlyPointsTarget,
+        pointsStartMonthKey: planner.value.pointsStartMonthKey,
+        plannerReleasedToAll: planner.value.plannerReleasedToAll,
         officeSsids: ssidList,
         maxDevicesPerUser: maxDevices,
         pendingTokenTtlDays: tokenTtl,
@@ -150,6 +175,71 @@ export function AdminSettingsForm({
             />
           </label>
         </div>
+      </section>
+
+      <section className="card p-6">
+        <h2 className="mb-2 text-lg font-medium">Office planner</h2>
+        <p className="mb-4 text-sm text-muted">
+          Points per office day are set on the{" "}
+          <Link href="/admin/locations" className="text-accent hover:underline">
+            Locations page
+          </Link>
+          . A month is met when points earned reach the target below.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="block text-sm">
+            <span className="text-muted">Monthly points target</span>
+            <input
+              type="number"
+              min={1}
+              max={31}
+              step={1}
+              value={pointsTarget}
+              onChange={(e) => setPointsTarget(Number(e.target.value))}
+              className="mt-1 w-full max-w-xs rounded-lg border px-3 py-2"
+            />
+            <span className="mt-1 block text-xs text-muted">Whole number from 1 to 31. Default 8.</span>
+          </label>
+          <div className="block text-sm">
+            <label htmlFor="points-start-month" className="text-muted">
+              Points start month
+            </label>
+            <div className="mt-1 flex max-w-xs items-center gap-2">
+              <input
+                id="points-start-month"
+                type="month"
+                value={pointsStartMonth}
+                onChange={(e) => setPointsStartMonth(e.target.value)}
+                className="picker-input w-full rounded-lg border px-3 py-2"
+              />
+              <button
+                type="button"
+                onClick={() => setPointsStartMonth("")}
+                disabled={pointsStartMonth === ""}
+                className="btn-secondary shrink-0 px-3 py-2 text-sm disabled:opacity-50"
+              >
+                Clear month
+              </button>
+            </div>
+            <span className="mt-1 block text-xs text-muted">
+              Months before this use the old 8 days rule. Leave empty to keep days for every month.
+            </span>
+          </div>
+        </div>
+        <label className="mt-4 flex items-start gap-3 text-sm">
+          <input
+            type="checkbox"
+            checked={releasedToAll}
+            onChange={(e) => setReleasedToAll(e.target.checked)}
+            className="mt-1 h-4 w-4 accent-[var(--pwc-orange)]"
+          />
+          <span>
+            <span className="font-medium">Release planner to all users</span>
+            <span className="block text-xs text-muted">
+              Off keeps digests and arrival alerts to the pilot list only.
+            </span>
+          </span>
+        </label>
       </section>
 
       <section className="card p-6">

@@ -5,6 +5,12 @@ import { aggregateHoursForDay } from "./day-hours";
 import { type ExportRange, monthKeysBetween } from "./export-range";
 import { prisma } from "./db";
 import { csvSection } from "./spreadsheet-export";
+import {
+  loadOrgPointsExportData,
+  loadUserPointsExportData,
+  pointsCellForDay,
+  rangeIncludesPointsMonth,
+} from "./points-export";
 import { formatHours, formatTime, roundHoursToMinute, visitDurationMs } from "./visits";
 
 function formatDurationHours(startAt: Date, endAt: Date | null, now = new Date()): string {
@@ -36,6 +42,11 @@ export async function buildUserComplianceCsvSections(
     orderBy: { startAt: "asc" },
   });
 
+  // Points column only when the range reaches a points month. Day months keep the old layout.
+  const includePoints = rangeIncludesPointsMonth(range, config.pointsStartMonthKey);
+  const pointsData = includePoints ? await loadUserPointsExportData(userId, range) : null;
+  let pointsEarned = 0;
+
   const dailyRows: string[][] = [];
   const cursor = new Date(range.from);
   while (cursor <= range.to) {
@@ -46,12 +57,18 @@ export async function buildUserComplianceCsvSections(
       day: "2-digit",
     }).format(cursor);
     const hours = await aggregateHoursForDay(userId, user.timezone, dayKey);
-    dailyRows.push([
+    const row = [
       dayKey,
       roundHoursToMinute(hours).toFixed(2),
       hours >= hoursTarget ? "Yes" : "No",
       hours > 0 ? "Yes" : "No",
-    ]);
+    ];
+    if (pointsData) {
+      const cell = pointsCellForDay(dayKey, hours, pointsData, config.pointsStartMonthKey);
+      pointsEarned += Number(cell) || 0;
+      row.push(cell);
+    }
+    dailyRows.push(row);
     cursor.setDate(cursor.getDate() + 1);
   }
 
@@ -89,10 +106,23 @@ export async function buildUserComplianceCsvSections(
       ["Fiscal year span", fySpan],
       ["Days met daily target", String(qualifyingDays)],
       ["Days with office presence", String(officeDays)],
+      ...(includePoints
+        ? [
+            ["Points start month", config.pointsStartMonthKey],
+            ["Monthly points target", String(config.monthlyPointsTarget)],
+            ["Points earned (points months only)", String(pointsEarned)],
+          ]
+        : []),
     ]),
     csvSection(
       "Daily summary",
-      ["Date", "Office hours", "Met daily target", "Had office presence"],
+      [
+        "Date",
+        "Office hours",
+        "Met daily target",
+        "Had office presence",
+        ...(includePoints ? ["Points earned"] : []),
+      ],
       dailyRows,
     ),
     csvSection(
@@ -115,9 +145,19 @@ export async function buildOrgComplianceCsvSections(
     select: { id: true, email: true, name: true, timezone: true, hoursTarget: true },
   });
 
+  const includePoints = rangeIncludesPointsMonth(range, config.pointsStartMonthKey);
+  const orgPointsData = includePoints
+    ? await loadOrgPointsExportData(
+        users.map((u) => u.id),
+        range,
+      )
+    : null;
+
   const userStatsRows: string[][] = [];
   for (const user of users) {
     const hoursTarget = await getUserHoursTarget(user);
+    const userPointsData = orgPointsData?.get(user.id) ?? null;
+    let pointsEarned = 0;
     let qualifyingDays = 0;
     let officeDays = 0;
     let totalHours = 0;
@@ -133,6 +173,10 @@ export async function buildOrgComplianceCsvSections(
       if (hours > 0) officeDays += 1;
       if (hours >= hoursTarget) qualifyingDays += 1;
       totalHours += hours;
+      if (userPointsData) {
+        pointsEarned +=
+          Number(pointsCellForDay(dayKey, hours, userPointsData, config.pointsStartMonthKey)) || 0;
+      }
       cursor.setDate(cursor.getDate() + 1);
     }
     userStatsRows.push([
@@ -144,6 +188,7 @@ export async function buildOrgComplianceCsvSections(
       String(officeDays),
       roundHoursToMinute(totalHours).toFixed(2),
       officeDays > 0 ? roundHoursToMinute(totalHours / officeDays).toFixed(2) : "0",
+      ...(includePoints ? [String(pointsEarned)] : []),
     ]);
   }
 
@@ -225,6 +270,12 @@ export async function buildOrgComplianceCsvSections(
       ["Registered users", String(users.length)],
       ["Daily hours target (default)", String(config.hoursTarget)],
       ["Monthly office-days target", String(config.monthlyDaysTarget)],
+      ...(includePoints
+        ? [
+            ["Points start month", config.pointsStartMonthKey],
+            ["Monthly points target", String(config.monthlyPointsTarget)],
+          ]
+        : []),
       ["Fiscal year span", fySpan],
     ]),
     csvSection(
@@ -251,6 +302,7 @@ export async function buildOrgComplianceCsvSections(
         "Days with office presence",
         "Total office hours",
         "Avg hours on office days",
+        ...(includePoints ? ["Points earned (points months only)"] : []),
       ],
       userStatsRows,
     ),

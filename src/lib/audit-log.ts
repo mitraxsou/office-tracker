@@ -77,7 +77,19 @@ export type AuditAction =
   | "agent_rollout_promote_everyone"
   | "account_access.approved"
   | "account_access.rejected"
-  | "day_presence_recompute";
+  | "day_presence_recompute"
+  | "location_create"
+  | "location_update"
+  | "location_deactivate"
+  | "office_create"
+  | "office_update"
+  | "office_deactivate"
+  | "office_request_submit"
+  | "office_request_approve"
+  | "office_request_reject"
+  | "base_office_change"
+  | "planner_pilot_add"
+  | "planner_pilot_remove";
 
 export async function logAuditEvent(params: {
   actorId: string;

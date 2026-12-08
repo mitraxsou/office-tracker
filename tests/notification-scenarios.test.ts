@@ -37,6 +37,11 @@ vi.mock("../src/lib/power-automate-notify", () => ({
   dispatchUserAlerts,
 }));
 
+// The first office sighting also fans out to planner followers; keep that out of these tests.
+vi.mock("../src/lib/planner/arrival-fanout", () => ({
+  fanOutArrival: vi.fn().mockResolvedValue({ ok: true }),
+}));
+
 vi.mock("../src/lib/alert-dispatch", () => ({
   filterUndispatchedAlertTypes,
   wasAlertDispatchedToday,

@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import { prisma } from "./db";
 import { hashPassword, issueAgentToken } from "./auth";
 import { logAuditEvent } from "./audit-log";
+import { getActiveOffice } from "./planner/office-service";
+import { setBaseOffice } from "./planner/base-office-service";
 import { isPwcEmail, normalizeProfileEmail } from "./profile-change-requests";
 import {
   DEFAULT_NOTIFICATION_PREFS,
@@ -94,6 +96,8 @@ export async function approveAccountAccessRequest(params: {
   id: string;
   adminId: string;
   adminNote?: string | null;
+  /** Optional base office for the new user. Never blocks the approval when omitted. */
+  baseOfficeId?: string | null;
 }) {
   const request = await prisma.accountAccessRequest.findUnique({ where: { id: params.id } });
   if (!request) {
@@ -101,6 +105,11 @@ export async function approveAccountAccessRequest(params: {
   }
   if (request.status !== "open") {
     return { ok: false as const, error: "Request is already reviewed", status: 400 };
+  }
+
+  const baseOfficeId = params.baseOfficeId?.trim() || "";
+  if (baseOfficeId && !(await getActiveOffice(baseOfficeId))) {
+    return { ok: false as const, error: "That base office is not available", status: 400 };
   }
 
   const existing = await prisma.user.findUnique({ where: { email: request.email } });
@@ -150,6 +159,10 @@ export async function approveAccountAccessRequest(params: {
     label: "Initial laptop",
     issuedById: params.adminId,
   });
+
+  if (baseOfficeId) {
+    await setBaseOffice(user.id, baseOfficeId, "admin", params.adminId, user.timezone);
+  }
 
   await prisma.accountAccessRequest.update({
     where: { id: request.id },

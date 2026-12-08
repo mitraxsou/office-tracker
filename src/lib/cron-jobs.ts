@@ -14,7 +14,7 @@ export const CRON_JOBS = [
     scheduleUtc: "Daily at 10:00 UTC",
     scheduleIst: "Daily at 15:30 IST",
     purpose:
-      "Teams backup for hours_started and hours_met only. Primary delivery is from agent heartbeats. Vercel Hobby allows one run per day. Schedule-based reminders are not evaluated on this cron.",
+      "Teams backup for hours_started and hours_met only. Primary delivery is from agent heartbeats. Vercel Hobby allows one run per day. Schedule-based reminders are not evaluated on this cron. Also sends the planner evening digest (see Plan digest) after the alerts run.",
     expectedIntervalMs: 24 * 60 * 60 * 1000,
     healthyWithinMs: 2 * 24 * 60 * 60 * 1000,
   },
@@ -26,6 +26,19 @@ export const CRON_JOBS = [
     scheduleUtc: "Daily at 00:15 UTC",
     scheduleIst: "Daily at 05:45 IST",
     purpose: "Deletes raw legacy heartbeats and activity ticks older than the configured retention window. Visits and API-hit day totals are kept.",
+    expectedIntervalMs: 24 * 60 * 60 * 1000,
+    healthyWithinMs: 2 * 24 * 60 * 60 * 1000,
+  },
+  {
+    name: "plan-digest",
+    label: "Plan digest",
+    path: "/api/cron/plan-digest",
+    schedule: "Runs inside agent-alerts",
+    scheduleUtc: "Daily at 10:00 UTC (with agent-alerts)",
+    scheduleIst: "Daily at 15:30 IST (with agent-alerts)",
+    runsWithin: "agent-alerts",
+    purpose:
+      "Builds the office planner digest for the next working day (Friday covers Monday) and sends it in-app and to Teams for pilot users. It is run automatically by agent-alerts, so this entry only allows a manual run.",
     expectedIntervalMs: 24 * 60 * 60 * 1000,
     healthyWithinMs: 2 * 24 * 60 * 60 * 1000,
   },
@@ -42,7 +55,28 @@ export function isCronJobName(value: string): value is CronJobName {
 
 async function runJobLogic(jobName: CronJobName): Promise<CronResult> {
   if (jobName === "agent-alerts") {
-    return dispatchPendingAlerts();
+    const alerts = await dispatchPendingAlerts();
+    // The planner digest rides on this daily job (Hobby allows only two crons). A digest failure
+    // must never fail agent-alerts. Imported lazily so planner code loads only for this step.
+    try {
+      const { runPlanDigest } = await import("./planner/digest-service");
+      const digest = await runPlanDigest();
+      return {
+        ...alerts,
+        planDigest: {
+          skipped: digest.skipped ?? false,
+          reason: digest.reason,
+          recipients: digest.recipients,
+          digests: digest.digests,
+          inApp: digest.inApp,
+          teams: digest.teams,
+          errors: digest.errors,
+        },
+      };
+    } catch (error) {
+      console.error("[cron] plan digest failed inside agent-alerts", error);
+      return { ...alerts, planDigestError: errorMessage(error).slice(0, 200) };
+    }
   }
 
   if (jobName === "purge-heartbeats") {
@@ -64,6 +98,12 @@ async function runJobLogic(jobName: CronJobName): Promise<CronResult> {
     return { ok: true, ...result, rateLimitPurged };
   }
 
+  if (jobName === "plan-digest") {
+    // Imported lazily so the planner stack loads only when this job runs.
+    const { runPlanDigest } = await import("./planner/digest-service");
+    return runPlanDigest();
+  }
+
   throw new Error(`Unknown cron job: ${jobName}`);
 }
 
@@ -74,7 +114,10 @@ function errorMessage(error: unknown): string {
 function summarizeResult(result: CronResult): string {
   const entries = Object.entries(result).filter(([key]) => key !== "ok");
   if (entries.length === 0) return "Completed";
-  return entries.map(([key, value]) => `${key}: ${String(value)}`).join(", ").slice(0, 500);
+  return entries
+    .map(([key, value]) => `${key}: ${typeof value === "object" && value !== null ? JSON.stringify(value) : String(value)}`)
+    .join(", ")
+    .slice(0, 500);
 }
 
 async function saveRun(data: {
@@ -98,7 +141,22 @@ async function saveRun(data: {
   }
 }
 
+/** True when DISABLE_CRON_JOBS is "true" (trimmed, case-insensitive). Used on dev. */
+export function isCronJobsDisabled(env: Record<string, string | undefined> = process.env): boolean {
+  return env.DISABLE_CRON_JOBS?.trim().toLowerCase() === "true";
+}
+
+export const CRON_DISABLED_RESULT = {
+  ok: true,
+  skipped: true,
+  reason: "disabled on this environment",
+} as const;
+
 export async function runCronJob(jobName: CronJobName, source: CronRunSource) {
+  // Single choke point for schedule and manual runs. Skip without writing a CronJobRun row.
+  if (isCronJobsDisabled()) {
+    return { ...CRON_DISABLED_RESULT } as CronResult;
+  }
   const startedAt = new Date();
   try {
     const result = await runJobLogic(jobName);

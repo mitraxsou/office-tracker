@@ -1,6 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { BaseOfficePicker } from "@/components/BaseOfficePicker";
+import {
+  formatLocationPointsLabel,
+  type OfficeLocationGroup,
+} from "@/lib/planner/office-validation";
 
 type Props = {
   userId: string;
@@ -17,6 +22,72 @@ export function AdminUserEditModal({ userId, email, name, onClose, onSaved }: Pr
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+
+  const [officeGroups, setOfficeGroups] = useState<OfficeLocationGroup[]>([]);
+  const [officeId, setOfficeId] = useState("");
+  const [savedOfficeId, setSavedOfficeId] = useState("");
+  const [officeLabel, setOfficeLabel] = useState<string | null>(null);
+  const [officeSaving, setOfficeSaving] = useState(false);
+  const [officeError, setOfficeError] = useState<string | null>(null);
+  const [officeMessage, setOfficeMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/admin/users/${userId}/base-office`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return;
+        setOfficeGroups(data.locations ?? []);
+        if (data.current) {
+          setOfficeId(data.current.officeId);
+          setSavedOfficeId(data.current.officeId);
+          setOfficeLabel(
+            `${data.current.officeName}, ${formatLocationPointsLabel(
+              data.current.locationName,
+              data.current.pointsPerDay,
+            )}`,
+          );
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
+  async function saveBaseOffice() {
+    if (!officeId) return;
+    setOfficeSaving(true);
+    setOfficeError(null);
+    setOfficeMessage(null);
+    try {
+      const res = await fetch(`/api/admin/users/${userId}/base-office`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ officeId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setOfficeError(data.error ?? "Could not save the base office");
+        return;
+      }
+      setSavedOfficeId(officeId);
+      if (data.current) {
+        setOfficeLabel(
+          `${data.current.officeName}, ${formatLocationPointsLabel(
+            data.current.locationName,
+            data.current.pointsPerDay,
+          )}`,
+        );
+      }
+      setOfficeMessage(
+        data.changed ? "Base office saved. It applies from today." : "No change. Already set.",
+      );
+      onSaved();
+    } finally {
+      setOfficeSaving(false);
+    }
+  }
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -63,11 +134,42 @@ export function AdminUserEditModal({ userId, email, name, onClose, onSaved }: Pr
       role="presentation"
     >
       <div
-        className="card w-full max-w-md p-6"
+        className="card max-h-[90vh] w-full max-w-md overflow-y-auto p-6"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-labelledby="edit-user-title"
       >
+        {officeGroups.length > 0 && (
+          <section className="mb-5 border-b border-[var(--border)] pb-5">
+            <h3 className="mb-1 text-lg font-medium">Base office</h3>
+            <p className="mb-3 text-sm text-muted">
+              {officeLabel
+                ? `Current for ${email}: ${officeLabel}.`
+                : `${email} has no base office yet.`}{" "}
+              A change applies from today and is audit-logged.
+            </p>
+            <BaseOfficePicker
+              groups={officeGroups}
+              value={officeId}
+              onChange={setOfficeId}
+              id="admin-base-office"
+              label="Set base office"
+              showHelp={false}
+              allowRequest={false}
+            />
+            <button
+              type="button"
+              onClick={() => void saveBaseOffice()}
+              disabled={officeSaving || !officeId || officeId === savedOfficeId}
+              className="btn-primary mt-3 px-4 py-2 text-sm disabled:opacity-50"
+            >
+              {officeSaving ? "Saving..." : "Save base office"}
+            </button>
+            {officeError && <p className="mt-2 text-sm text-red-400">{officeError}</p>}
+            {officeMessage && <p className="mt-2 text-sm text-green-400">{officeMessage}</p>}
+          </section>
+        )}
+
         <h3 id="edit-user-title" className="mb-1 text-lg font-medium">
           Request profile change
         </h3>

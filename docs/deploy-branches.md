@@ -194,6 +194,26 @@ Dev project vars are on **Production** scope of `office-tracker-dev` (that proje
 | `POWER_AUTOMATE_WEBHOOK_SECRET` | Production | Same header secret as prod (required for OTP/Teams on dev) |
 | `ALLOW_REGISTRATION`, `DEFAULT_OFFICE_SSIDS` | Production | Same values as prod |
 
+## Planner dev environment
+
+`office-tracker-dev` copies the production environment and reads the production database, so it behaves like prod for pilot testing. Copy these variables, then set the exceptions.
+
+| Variable | Dev value | Why |
+|---|---|---|
+| `POSTGRES_*`, `DATABASE_*`, `PG*`, `NEON_*` | Copy from prod | Same database |
+| `POWER_AUTOMATE_WEBHOOK_URL`, `POWER_AUTOMATE_WEBHOOK_SECRET` | Copy from prod | OTP and Teams work like prod |
+| `BREAKGLASS_*`, `ALLOW_REGISTRATION`, `DEFAULT_OFFICE_SSIDS`, `SCHEMA_AUTO_MIGRATE` | Copy from prod | Same behaviour |
+| `NEXT_PUBLIC_APP_URL` | `https://office-tracker-dev.vercel.app` | Email and Teams links must point to dev |
+| `AUTH_SECRET` | Keep dev's own, do not copy | Dev and prod must not trust each other's sessions |
+| `CRON_SECRET` | Not set | Vercel cron calls get 503 and do not run |
+| `DISABLE_CRON_JOBS` | `true` | Also blocks the admin "run now" button |
+| `RUN_DB_SETUP_ON_DEPLOY` | `false` | Would run `prisma db push --accept-data-loss` against prod |
+| `PLANNER_ENABLED` | `true` | Shows the planner UI and API on dev. Leave unset on prod until release |
+| `PLANNER_SCHEMA_ON_DEPLOY` | `true` | Runs the additive, idempotent schema script only |
+| `VERCEL_AUTOMATION_BYPASS_SECRET` | Not needed | Only used on Enterprise |
+
+Vercel hides secret values after they are set. Copy them with `vercel env pull` (the `env:pull:prod` script) or re-enter them in the dashboard. Keep the pulled file gitignored.
+
 ## GitHub branch protection
 
 Branch protection on `production` requires GitHub Pro for private repos (403 on this repo). Use manual discipline: always release via PR `dev` -> `production`, never push directly.

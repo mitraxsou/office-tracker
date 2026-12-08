@@ -51,6 +51,9 @@ export default async function AdminSettingsPage() {
         <AdminSettingsForm
           hoursTarget={config.hoursTarget}
           monthlyDaysTarget={config.monthlyDaysTarget}
+          monthlyPointsTarget={config.monthlyPointsTarget}
+          pointsStartMonthKey={config.pointsStartMonthKey}
+          plannerReleasedToAll={config.plannerReleasedToAll}
           officeSsids={config.officeSsids}
           maxDevicesPerUser={config.maxDevicesPerUser}
           pendingTokenTtlDays={config.pendingTokenTtlDays}

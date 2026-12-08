@@ -155,10 +155,33 @@ function buildMonthlySnapshotMessage(input: {
   remainingDays: number;
   todayMetTarget: boolean;
   hoursTarget: number;
+  /** Set for points months. Day months leave these out and keep the day wording. */
+  scoringMode?: "days" | "points";
+  pointsEarned?: number;
+  pointsTarget?: number;
+  remainingPoints?: number;
 }): string {
+  const monthLabel = formatMonthLabel(input.monthKey, input.timezone);
+
+  if (
+    input.scoringMode === "points" &&
+    typeof input.pointsEarned === "number" &&
+    typeof input.pointsTarget === "number"
+  ) {
+    const earned = Math.min(input.pointsEarned, input.pointsTarget);
+    const pointsRemaining = Math.max(0, input.remainingPoints ?? input.pointsTarget - earned);
+    if (pointsRemaining === 0) {
+      return `Monthly office snapshot for ${monthLabel}: ${earned} of ${input.pointsTarget} points earned. Your monthly target is complete.`;
+    }
+    const noun = pointsRemaining === 1 ? "point" : "points";
+    if (input.todayMetTarget) {
+      return `Monthly office snapshot for ${monthLabel}: ${earned} of ${input.pointsTarget} points earned, including today. You have ${pointsRemaining} more ${noun} to go this month.`;
+    }
+    return `Monthly office snapshot for ${monthLabel}: ${earned} of ${input.pointsTarget} points earned. You have ${pointsRemaining} more ${noun} to go this month. Your daily ${input.hoursTarget}h hours target is tracked separately.`;
+  }
+
   const completed = Math.min(input.qualifyingDays, input.monthlyDaysTarget);
   const remaining = Math.max(0, input.remainingDays);
-  const monthLabel = formatMonthLabel(input.monthKey, input.timezone);
 
   if (remaining === 0) {
     return `Monthly office snapshot for ${monthLabel}: ${completed} of ${input.monthlyDaysTarget} days completed. Your monthly target is complete.`;
@@ -371,6 +394,10 @@ async function evaluateUserAlerts(
       now,
       undefined,
       approvedExemptions,
+      {
+        monthlyPointsTarget: config.monthlyPointsTarget,
+        pointsStartMonthKey: config.pointsStartMonthKey,
+      },
     );
     // Day counted = any office presence today; hours_met stays on the 5h path.
     const todayDayCounted =
@@ -387,6 +414,10 @@ async function evaluateUserAlerts(
         remainingDays: monthlyProgress.remainingDays,
         todayMetTarget: todayDayCounted,
         hoursTarget,
+        scoringMode: monthlyProgress.scoringMode,
+        pointsEarned: monthlyProgress.pointsEarned,
+        pointsTarget: monthlyProgress.pointsTarget,
+        remainingPoints: monthlyProgress.remainingPoints,
       }),
       deliveryChannel,
       notifyTeams: deliversToTeams(deliveryChannel),

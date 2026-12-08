@@ -31,12 +31,17 @@ export async function GET(request: Request) {
     new Date(),
     range.monthKey,
     approvedExemptions,
+    {
+      monthlyPointsTarget: config.monthlyPointsTarget,
+      pointsStartMonthKey: config.pointsStartMonthKey,
+    },
   );
 
   return NextResponse.json({
     ...report,
     hoursTarget,
     monthlyDaysTarget: config.monthlyDaysTarget,
+    monthlyPointsTarget: config.monthlyPointsTarget,
     monthlyProgress,
     range: {
       days: range.days,

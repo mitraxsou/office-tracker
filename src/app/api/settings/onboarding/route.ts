@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { canSetInitialPassword, getCurrentUser, setInitialUserPassword } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { getActiveOffice } from "@/lib/planner/office-service";
+import { setBaseOffice } from "@/lib/planner/base-office-service";
 
 export async function POST(request: Request) {
   const user = await getCurrentUser();
@@ -8,11 +10,29 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let body: { name?: string; password?: string; confirmPassword?: string };
+  let body: {
+    name?: string;
+    password?: string;
+    confirmPassword?: string;
+    baseOfficeId?: unknown;
+  };
   try {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+
+  // The onboarding form sends baseOfficeId whenever offices exist. Other callers of this
+  // route (for example the set-password form) omit the key and are not affected.
+  const baseOfficeProvided = "baseOfficeId" in body;
+  const baseOfficeId = typeof body.baseOfficeId === "string" ? body.baseOfficeId.trim() : "";
+  if (baseOfficeProvided) {
+    if (!baseOfficeId) {
+      return NextResponse.json({ error: "Choose your base office" }, { status: 400 });
+    }
+    if (!(await getActiveOffice(baseOfficeId))) {
+      return NextResponse.json({ error: "That office is not available" }, { status: 400 });
+    }
   }
 
   const name = body.name?.trim();
@@ -51,6 +71,13 @@ export async function POST(request: Request) {
       where: { id: user.id },
       data: { name },
     });
+  }
+
+  if (baseOfficeProvided) {
+    const result = await setBaseOffice(user.id, baseOfficeId, "user", user.id, user.timezone);
+    if (!result.ok) {
+      return NextResponse.json({ error: result.error }, { status: result.status });
+    }
   }
 
   return NextResponse.json({ ok: true });

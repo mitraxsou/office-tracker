@@ -19,6 +19,7 @@ import { UserNotificationCorner } from "@/components/UserNotificationCorner";
 import { AdminImpersonatePicker } from "@/components/AdminImpersonatePicker";
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { OfficePulseLogo } from "@/components/OfficePulseLogo";
+import { isPlannerEnabled } from "@/lib/planner/feature-flags";
 
 function NavLinks({ links, className }: { links: NavLink[]; className?: string }) {
   return (
@@ -89,6 +90,7 @@ export async function AppNav() {
   const primaryNavLinks: NavLink[] = [
     { href: "/dashboard", label: "Today" },
     { href: "/reports", label: "Reports" },
+    ...(isPlannerEnabled() ? [{ href: "/plan", label: "Plan" }] : []),
     { href: "/settings", label: "Settings" },
     { href: "/help", label: "Help" },
     ...(adminAccess ? [{ href: "/admin", label: "Admin" }] : []),

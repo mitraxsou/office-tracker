@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
+import { DEFAULT_MONTHLY_POINTS_TARGET } from "./compliance-points";
 import {
   DEFAULT_HOURS_TARGET,
   DEFAULT_MONTHLY_DAYS_TARGET,
@@ -36,6 +37,22 @@ export const DEFAULT_AGENT_STALE_MINUTES = 15;
 export const DEFAULT_EVENT_MODE_STALE_MINUTES = 70;
 export const DEFAULT_AGENT_STALE_GRACE_HOURS = 24;
 export const DEFAULT_PILOT_START_MONTH_KEY = "2026-09";
+
+/** Stored points target, falling back to the default when missing or out of range. */
+export function normalizeMonthlyPointsTarget(value: number | null | undefined): number {
+  if (typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 31) {
+    return value;
+  }
+  return DEFAULT_MONTHLY_POINTS_TARGET;
+}
+
+/** Stored points start month: a valid YYYY-MM, else empty (points off). */
+export function normalizePointsStartMonthKey(value: string | null | undefined): string {
+  const trimmed = (value ?? "").trim();
+  if (!/^\d{4}-\d{2}$/.test(trimmed)) return "";
+  const month = Number(trimmed.slice(5, 7));
+  return month >= 1 && month <= 12 ? trimmed : "";
+}
 
 export function resolveDefaultHeartbeatIntervalMinutes(): number {
   const parsed = Number(process.env.DEFAULT_HEARTBEAT_INTERVAL_MINUTES);
@@ -94,6 +111,12 @@ export function logDatabaseAccessDeniedIfNeeded(err: unknown): boolean {
 export type AppConfigData = {
   hoursTarget: number;
   monthlyDaysTarget: number;
+  /** Points target for months at or after pointsStartMonthKey. */
+  monthlyPointsTarget: number;
+  /** YYYY-MM, or empty when points scoring is off. */
+  pointsStartMonthKey: string;
+  /** True once the planner is released to all users (not only the pilot list). */
+  plannerReleasedToAll: boolean;
   officeSsids: string[];
   maxDevicesPerUser: number;
   allowRegistration: boolean;
@@ -187,6 +210,9 @@ export async function updateAppConfig(data: Partial<AppConfigData>) {
   const update: Record<string, unknown> = {};
   if (data.hoursTarget !== undefined) update.hoursTarget = data.hoursTarget;
   if (data.monthlyDaysTarget !== undefined) update.monthlyDaysTarget = data.monthlyDaysTarget;
+  if (data.monthlyPointsTarget !== undefined) update.monthlyPointsTarget = data.monthlyPointsTarget;
+  if (data.pointsStartMonthKey !== undefined) update.pointsStartMonthKey = data.pointsStartMonthKey;
+  if (data.plannerReleasedToAll !== undefined) update.plannerReleasedToAll = data.plannerReleasedToAll;
   if (data.officeSsids !== undefined) {
     update.officeSsids = JSON.stringify(mergeRequiredOfficeSsids(data.officeSsids));
   }
@@ -283,6 +309,9 @@ function storedOfficeSsids(raw: string): string[] {
 function parseConfig(config: {
   hoursTarget: number;
   monthlyDaysTarget?: number;
+  monthlyPointsTarget?: number;
+  pointsStartMonthKey?: string;
+  plannerReleasedToAll?: boolean;
   officeSsids: string;
   maxDevicesPerUser: number;
   allowRegistration: boolean;
@@ -316,6 +345,9 @@ function parseConfig(config: {
   return {
     hoursTarget: config.hoursTarget,
     monthlyDaysTarget: config.monthlyDaysTarget ?? DEFAULT_MONTHLY_DAYS_TARGET,
+    monthlyPointsTarget: normalizeMonthlyPointsTarget(config.monthlyPointsTarget),
+    pointsStartMonthKey: normalizePointsStartMonthKey(config.pointsStartMonthKey),
+    plannerReleasedToAll: config.plannerReleasedToAll ?? false,
     officeSsids: ssids,
     maxDevicesPerUser: config.maxDevicesPerUser,
     allowRegistration: config.allowRegistration,

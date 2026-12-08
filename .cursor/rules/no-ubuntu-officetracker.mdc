@@ -1,0 +1,13 @@
+---
+description: OfficeTracker must not use the Oracle Ubuntu VM unless the user explicitly asks in chat
+alwaysApply: true
+---
+
+# No Oracle Ubuntu VM for OfficeTracker
+
+OfficeTracker runs only on Vercel (hosting, cron, env vars) and Neon Postgres.
+
+- Do NOT use the Oracle Ubuntu VM (130.210.63.165, `ubuntu@130.210.63.165`) for this project.
+- Do NOT SSH, scp, rsync, or deploy anything to it, and do not add Caddy sites or DNS records for it.
+- This overrides the general "soumitra server" user rule for this project only.
+- Exception: only when the user explicitly asks in chat to use that VM for OfficeTracker.

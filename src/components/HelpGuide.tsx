@@ -16,10 +16,15 @@ import { getHelpNavItems, resolveHelpHash } from "@/components/help-nav";
 type HelpGuideProps = {
   isLoggedIn: boolean;
   isAdmin: boolean;
+  /** Shows the Office planner section. Off until the planner is released. */
+  plannerEnabled?: boolean;
 };
 
-export function HelpGuide({ isLoggedIn, isAdmin }: HelpGuideProps) {
-  const navItems = useMemo(() => getHelpNavItems(isAdmin), [isAdmin]);
+export function HelpGuide({ isLoggedIn, isAdmin, plannerEnabled = false }: HelpGuideProps) {
+  const navItems = useMemo(
+    () => getHelpNavItems(isAdmin, plannerEnabled),
+    [isAdmin, plannerEnabled],
+  );
 
   return (
     <SectionNavLayout
@@ -267,6 +272,105 @@ export function HelpGuide({ isLoggedIn, isAdmin }: HelpGuideProps) {
             <strong>Notify admin</strong>. An admin logs the exemption after verification.
           </p>
         </section>
+
+        {plannerEnabled && (
+          <section id="planner" className="card scroll-mt-header space-y-4 p-6">
+            <h2 className="text-lg font-medium">Office planner</h2>
+            <p className="text-sm text-muted">
+              The <strong>Plan</strong> page lets you say which office you will be in and when, and see when
+              colleagues plan to come in.
+            </p>
+
+            <h3 className="text-sm font-medium">Set your base office</h3>
+            <p className="text-sm text-muted">
+              Wi-Fi cannot tell which office you are in, so your base office is the default for your plans,
+              arrival alerts and points. Choose it in{" "}
+              <Link href="/settings#base-office" className="text-accent hover:underline">
+                Settings
+              </Link>
+              . A change applies from the day you make it and earlier days keep the old office. If your office
+              is not listed, use <strong>Request a new office</strong> and an admin will add it.
+            </p>
+
+            <h3 className="text-sm font-medium">How points work</h3>
+            <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
+              <li>
+                From the month an admin turns points on, the monthly target is <strong>8 points</strong> instead
+                of 8 office days. Earlier months still use days.
+              </li>
+              <li>
+                Admins set a points value per day for each location. For example, a day at a Pune office is worth{" "}
+                <strong>4 points</strong>, so 2 days reach the target. A day at a Kolkata office is worth{" "}
+                <strong>1 point</strong>, so you need 8 days.
+              </li>
+              <li>A day earns points once. If you visit two offices in one day, the higher value counts.</li>
+              <li>
+                Without a base office a counted day is worth 1 point. When you are in a different office today,
+                use <strong>Today&apos;s office</strong> on the Today page.
+              </li>
+            </ul>
+
+            <h3 className="text-sm font-medium">Plan days and times</h3>
+            <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
+              <li>
+                On <strong>My plan</strong>, click a day, shift-click for a range, or drag across days. The Mon to
+                Fri chips and <strong>All weekdays</strong> select many days at once. On a phone, turn on{" "}
+                <strong>Select several days by tapping</strong>.
+              </li>
+              <li>
+                Pick an office and a time: Morning, Afternoon, Evening, Night, a custom start and end, or Any
+                time. Times are optional. Use <strong>Add a second office</strong> if you move between offices on
+                one day.
+              </li>
+              <li>You can plan this month and next month. Past days are read-only.</li>
+              <li>
+                <strong>My go-to days</strong> repeat every month. They show as usual days, and you can skip any
+                single day with <strong>Skip this day</strong>.
+              </li>
+            </ul>
+
+            <h3 className="text-sm font-medium">Follow colleagues and locations</h3>
+            <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
+              <li>
+                On <strong>Colleagues</strong>, search by name or email (2 or more characters) and follow people
+                to see their planned days. You can also subscribe to a location, such as Pune or Kolkata, to see
+                everyone planning to be there.
+              </li>
+              <li>
+                <strong>Who is coming</strong> lists the next 7 days. People you do not follow appear by first
+                name only.
+              </li>
+              <li>
+                Each evening the <strong>Digest</strong> summarizes tomorrow for the people and locations you
+                follow, with a recommended arrival window. It is built from plans colleagues share, using fixed
+                rules.
+              </li>
+              <li>You can get an alert when a followed colleague arrives in the office.</li>
+            </ul>
+
+            <h3 className="text-sm font-medium">Privacy controls</h3>
+            <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
+              <li>
+                <strong>Share my plans</strong> off hides your plans from followers and location subscribers.
+              </li>
+              <li>
+                <strong>Let colleagues follow me</strong> off stops new follows and removes the people who
+                follow you now.
+              </li>
+              <li>
+                You can turn off arrival alerts and the daily digest, and choose whether the digest goes to the
+                app, Teams or both. These are on the Digest tab of the Plan page.
+              </li>
+            </ul>
+            {isLoggedIn && (
+              <p className="text-sm">
+                <Link href="/plan" className="btn-primary inline-block px-4 py-2 text-sm">
+                  Open Plan
+                </Link>
+              </p>
+            )}
+          </section>
+        )}
 
         <section id="settings" className="card scroll-mt-header space-y-4 p-6">
           <h2 className="text-lg font-medium">Settings</h2>

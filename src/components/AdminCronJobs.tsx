@@ -10,6 +10,8 @@ type CronJob = {
   schedule: string;
   scheduleUtc: string;
   scheduleIst: string;
+  /** Set when the job runs inside another scheduled job and has no Vercel cron of its own. */
+  runsWithin?: string;
   purpose: string;
   health: "working" | "never" | "overdue" | "failed";
   lastRun: {
@@ -110,7 +112,8 @@ export function AdminCronJobs({ initialJobs }: { initialJobs: CronJob[] }) {
               <p className="mt-3 text-sm">{job.purpose}</p>
               <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
                 <p>
-                  <span className="text-muted">Schedule:</span> <code>{job.schedule}</code>
+                  <span className="text-muted">{job.runsWithin ? "Runs inside:" : "Schedule:"}</span>{" "}
+                  <code>{job.runsWithin ?? job.schedule}</code>
                 </p>
                 <p>
                   <span className="text-muted">UTC:</span> {job.scheduleUtc}

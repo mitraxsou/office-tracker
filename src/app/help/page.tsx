@@ -6,6 +6,7 @@ import { APP_NAME } from "@/lib/agent-branding";
 import { getCurrentUser } from "@/lib/auth";
 import { enforcePasswordChangeIfRequired } from "@/lib/session-guards";
 import { isAdmin } from "@/lib/admin";
+import { isPlannerEnabled } from "@/lib/planner/feature-flags";
 
 export default async function HelpPage() {
   const user = await getCurrentUser();
@@ -38,7 +39,11 @@ export default async function HelpPage() {
           )}
         </header>
 
-        <HelpGuide isLoggedIn={isLoggedIn} isAdmin={user ? isAdmin(user) : false} />
+        <HelpGuide
+          isLoggedIn={isLoggedIn}
+          isAdmin={user ? isAdmin(user) : false}
+          plannerEnabled={isPlannerEnabled()}
+        />
         <LegalFooter className="mt-8" />
       </main>
     </>

@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { buildOfficeRequestInboxItem } from "./planner/admin-ui-helpers";
 
 export const ADMIN_INBOX_KINDS = [
   "visit_correction",
@@ -11,6 +12,7 @@ export const ADMIN_INBOX_KINDS = [
   "admin_contact",
   "prior_compliance",
   "account_access",
+  "office_request",
 ] as const;
 
 export type AdminInboxKind = (typeof ADMIN_INBOX_KINDS)[number];
@@ -27,10 +29,13 @@ export type AdminInboxItem = {
   href: string;
 };
 
-export type AdminInboxCounts = Record<AdminInboxKind, number>;
+/** office_request is optional so callers that predate the planner keep type-checking. */
+export type AdminInboxCounts = Record<Exclude<AdminInboxKind, "office_request">, number> & {
+  office_request?: number;
+};
 
 export function totalAdminInboxCount(counts: AdminInboxCounts): number {
-  return ADMIN_INBOX_KINDS.reduce((total, kind) => total + counts[kind], 0);
+  return ADMIN_INBOX_KINDS.reduce((total, kind) => total + (counts[kind] ?? 0), 0);
 }
 
 export async function getAdminInbox(): Promise<{
@@ -51,6 +56,7 @@ export async function getAdminInbox(): Promise<{
     adminContacts,
     priorCompliance,
     accountAccess,
+    officeRequests,
   ] = await Promise.all([
     prisma.visitCorrectionRequest.findMany({
       where: { status: "open" },
@@ -146,6 +152,22 @@ export async function getAdminInbox(): Promise<{
         message: true,
       },
     }),
+    // The planner tables are additive. A database without them must not break the admin inbox.
+    prisma.officeRequest
+      .findMany({
+        where: { status: "open" },
+        select: {
+          id: true,
+          createdAt: true,
+          name: true,
+          locationName: true,
+          user: { select: userSelect },
+        },
+      })
+      .catch((err: unknown) => {
+        console.warn("[admin-inbox] Office requests unavailable:", err);
+        return [];
+      }),
   ]);
 
   const href = "/admin/visit-reports";
@@ -239,6 +261,7 @@ export async function getAdminInbox(): Promise<{
         "/admin/account-requests",
       ),
     ),
+    ...officeRequests.map(buildOfficeRequestInboxItem),
   ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   const counts: AdminInboxCounts = {
@@ -252,6 +275,7 @@ export async function getAdminInbox(): Promise<{
     admin_contact: adminContacts.length,
     prior_compliance: priorCompliance.length,
     account_access: accountAccess.length,
+    office_request: officeRequests.length,
   };
 
   return { counts, total: totalAdminInboxCount(counts), items };

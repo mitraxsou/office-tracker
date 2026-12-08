@@ -24,6 +24,10 @@ import { needsPriorComplianceOnboarding } from "@/lib/prior-compliance";
 import { getUserAgentVersionSummary } from "@/lib/agent-update";
 import { resolveAgentTargetVersionFromConfig } from "@/lib/agent-rollout";
 import { listAvailableAgentDownloadVersions } from "@/lib/agent-download";
+import { BaseOfficeSettings } from "@/components/BaseOfficeSettings";
+import { listActiveLocationGroups } from "@/lib/planner/office-service";
+import { getCurrentBaseOffice } from "@/lib/planner/base-office-service";
+import { formatLocationPointsLabel } from "@/lib/planner/office-validation";
 
 export default async function SettingsPage({
   searchParams,
@@ -70,6 +74,15 @@ export default async function SettingsPage({
     !isBreakglass && !mustChangePassword && canSetInitialPassword(user);
   const needsPriorComplianceStep =
     showOnboarding && (await needsPriorComplianceOnboarding(user.id));
+  // Base office is additive. If the planner tables are not applied yet, settings still load.
+  let baseOfficeGroups: Awaited<ReturnType<typeof listActiveLocationGroups>> = [];
+  let currentBaseOffice: Awaited<ReturnType<typeof getCurrentBaseOffice>> = null;
+  try {
+    baseOfficeGroups = await listActiveLocationGroups();
+    currentBaseOffice = await getCurrentBaseOffice(user.id, user.timezone);
+  } catch (err) {
+    console.error("[settings] Could not load base office data", err);
+  }
   if (!mustChangePassword) {
     const settingsNext = params.welcome === "1" ? "/settings?welcome=1" : "/settings";
     await enforceTermsAcceptanceIfRequired(user, settingsNext);
@@ -93,6 +106,23 @@ export default async function SettingsPage({
             canSetPassword={showInitialPassword}
             timezone={user.timezone}
             needsPriorComplianceStep={needsPriorComplianceStep}
+            baseOfficeGroups={baseOfficeGroups}
+            hasBaseOffice={currentBaseOffice !== null}
+          />
+        )}
+
+        {!showOnboarding && !mustChangePassword && baseOfficeGroups.length > 0 && (
+          <BaseOfficeSettings
+            groups={baseOfficeGroups}
+            currentOfficeId={currentBaseOffice?.officeId ?? null}
+            currentLabel={
+              currentBaseOffice
+                ? `${currentBaseOffice.officeName}, ${formatLocationPointsLabel(
+                    currentBaseOffice.locationName,
+                    currentBaseOffice.pointsPerDay,
+                  )}`
+                : null
+            }
           />
         )}
 
