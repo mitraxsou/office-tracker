@@ -250,3 +250,150 @@ describe("loadWhoIsComing", () => {
     expect(userQuery.where.id.in.sort()).toEqual(["asha", "ben"]);
   });
 });
+
+describe("location-only privacy (times and notes)", () => {
+  const dayKeys = ["2026-12-09"];
+  const users = new Map<string, CandidateUser>([
+    ["asha", user("asha", "Asha Rao", "asha@pwc.com")],
+    ["ben", user("ben", "Ben Lee", "ben@pwc.com")],
+  ]);
+
+  function detailedPlan(officeId: string): ResolvedDayPlan {
+    return {
+      dayKey: "2026-12-09",
+      source: "explicit",
+      entries: [{ officeId, slot: "morning", startTime: "09:00", endTime: "13:00", note: "Team lunch" }],
+    };
+  }
+
+  it("strips startTime, endTime and note for a location-only viewer but keeps office and slot", () => {
+    const days = buildWhoIsComing({
+      viewerId: "me",
+      dayKeys,
+      followedIds: new Set(),
+      subscribedLocationIds: new Set(["pune"]),
+      visibleOwnerIds: new Set(["ben"]),
+      users,
+      offices,
+      plans: new Map([["ben", new Map([["2026-12-09", detailedPlan("pune1")]])]]),
+    });
+    const entry = days[0]!.people[0]!.entries[0]!;
+    expect(entry).toMatchObject({ officeId: "pune1", officeName: "Pune Tower", slot: "morning" });
+    expect(entry.startTime).toBeNull();
+    expect(entry.endTime).toBeNull();
+    expect(entry.note).toBeNull();
+    const json = JSON.stringify(days);
+    expect(json).not.toContain("09:00");
+    expect(json).not.toContain("13:00");
+    expect(json).not.toContain("Team lunch");
+  });
+
+  it("keeps startTime, endTime and note for a direct follower", () => {
+    const days = buildWhoIsComing({
+      viewerId: "me",
+      dayKeys,
+      followedIds: new Set(["asha"]),
+      subscribedLocationIds: new Set(["kol"]),
+      visibleOwnerIds: new Set(["asha"]),
+      users,
+      offices,
+      plans: new Map([["asha", new Map([["2026-12-09", detailedPlan("kol1")]])]]),
+    });
+    expect(days[0]!.people[0]!.entries[0]).toMatchObject({
+      slot: "morning",
+      startTime: "09:00",
+      endTime: "13:00",
+      note: "Team lunch",
+    });
+  });
+
+  it("keeps startTime, endTime and note for a follower who is also reached through a location", () => {
+    const days = buildWhoIsComing({
+      viewerId: "me",
+      dayKeys,
+      followedIds: new Set(["ben"]),
+      subscribedLocationIds: new Set(["pune"]),
+      visibleOwnerIds: new Set(["ben"]),
+      users,
+      offices,
+      plans: new Map([["ben", new Map([["2026-12-09", detailedPlan("pune1")]])]]),
+    });
+    expect(days[0]!.people[0]!.entries[0]).toMatchObject({ startTime: "09:00", endTime: "13:00", note: "Team lunch" });
+  });
+
+  it("keeps all fields for the owner viewing their own plan", () => {
+    const days = buildWhoIsComing({
+      viewerId: "ben",
+      dayKeys,
+      followedIds: new Set(),
+      subscribedLocationIds: new Set(["pune"]),
+      visibleOwnerIds: new Set(["ben"]),
+      users,
+      offices,
+      plans: new Map([["ben", new Map([["2026-12-09", detailedPlan("pune1")]])]]),
+    });
+    expect(days[0]!.people[0]!.entries[0]).toMatchObject({
+      slot: "morning",
+      startTime: "09:00",
+      endTime: "13:00",
+      note: "Team lunch",
+    });
+  });
+
+  describe("through loadWhoIsComing", () => {
+    beforeEach(() => {
+      vi.clearAllMocks();
+      mocks.presenceSubscription.findMany.mockResolvedValue([]);
+      mocks.locationSubscription.findMany.mockResolvedValue([]);
+      mocks.officePlan.findMany.mockResolvedValue([]);
+      mocks.recurringPlanRule.findMany.mockResolvedValue([]);
+      mocks.user.findMany.mockImplementation(async (args: { where: { id: { in: string[] } } }) =>
+        [user("ben", "Ben Lee", "ben@pwc.com"), user("asha", "Asha Rao", "asha@pwc.com")].filter((u) =>
+          args.where.id.in.includes(u.id),
+        ),
+      );
+      mocks.office.findMany.mockResolvedValue([
+        { id: "pune1", name: "Pune Tower", locationId: "pune", location: { name: "Pune" } },
+      ]);
+      mocks.plannerPrefs.findMany.mockResolvedValue([]);
+      mocks.officePlan.findMany.mockImplementation(async (args: { distinct?: string[] }) => {
+        if (args.distinct) return [{ userId: "ben" }];
+        return ["ben", "asha"].map((userId) => ({
+          userId,
+          dayKey: "2026-12-09",
+          officeId: "pune1",
+          slot: "morning",
+          startTime: "09:00",
+          endTime: "13:00",
+          note: "Team lunch",
+          skip: false,
+        }));
+      });
+    });
+
+    it("gives a location-only viewer no times or notes, and a follower the full detail", async () => {
+      mocks.presenceSubscription.findMany.mockResolvedValue([{ targetUserId: "asha" }]);
+      mocks.locationSubscription.findMany.mockResolvedValue([{ locationId: "pune" }]);
+      const result = await loadWhoIsComing({ viewerId: "me", timezone: "Asia/Kolkata", now: NOW });
+      const dec9 = result.days.find((day) => day.dayKey === "2026-12-09")!;
+      const asha = dec9.people.find((p) => p.userId === "asha")!;
+      const ben = dec9.people.find((p) => p.userId === "ben")!;
+      expect(asha.entries[0]).toMatchObject({ startTime: "09:00", endTime: "13:00", note: "Team lunch" });
+      expect(ben.entries[0]).toMatchObject({ slot: "morning", startTime: null, endTime: null, note: null });
+      expect(JSON.stringify(ben)).not.toContain("Team lunch");
+    });
+
+    it("hides a user with shareMyPlans off from both a follower and a location-only viewer", async () => {
+      mocks.presenceSubscription.findMany.mockResolvedValue([{ targetUserId: "asha" }]);
+      mocks.locationSubscription.findMany.mockResolvedValue([{ locationId: "pune" }]);
+      mocks.plannerPrefs.findMany.mockResolvedValue([{ userId: "asha" }, { userId: "ben" }]);
+      const result = await loadWhoIsComing({ viewerId: "me", timezone: "Asia/Kolkata", now: NOW });
+      expect(result.days.every((day) => day.people.length === 0)).toBe(true);
+      const json = JSON.stringify(result);
+      expect(json).not.toContain("Team lunch");
+      expect(json).not.toContain("asha@pwc.com");
+      const userQuery = mocks.user.findMany.mock.calls[0]![0] as { where: { id: { in: string[] } } };
+      expect(userQuery.where.id.in).toEqual([]);
+    });
+  });
+});

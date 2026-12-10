@@ -6,7 +6,8 @@
  * - People with shareMyPlans off are dropped (filterPlanOwnersVisibleTo).
  * - Email is returned only for people the viewer follows. Everyone else is a first name only.
  * - A person seen only through a location subscription shows only the entries at the
- *   subscribed locations, not their other offices.
+ *   subscribed locations, not their other offices, and only the office and coarse slot
+ *   (startTime, endTime and note are null). Followers and the owner get the full detail.
  */
 import { prisma } from "../db";
 import { addDaysToDayKey } from "../office-schedule";
@@ -81,6 +82,8 @@ export function nameForViewer(user: CandidateUser, followed: boolean): string {
 }
 
 export type BuildWhoIsComingInput = {
+  /** The viewer. Their own plans keep full detail. */
+  viewerId?: string;
   dayKeys: readonly string[];
   followedIds: ReadonlySet<string>;
   subscribedLocationIds: ReadonlySet<string>;
@@ -105,20 +108,22 @@ export function buildWhoIsComing(input: BuildWhoIsComingInput): ComingDay[] {
       if (plan.source !== "explicit" && plan.source !== "recurring") continue;
 
       const followed = input.followedIds.has(userId);
+      // Times and notes only for followers and the plan owner. Location subscribers get office and slot.
+      const fullDetail = followed || userId === input.viewerId;
       const entries: ComingEntry[] = [];
       for (const entry of plan.entries) {
         const office = input.offices.get(entry.officeId);
         if (!office) continue;
-        if (!followed && !input.subscribedLocationIds.has(office.locationId)) continue;
+        if (!fullDetail && !input.subscribedLocationIds.has(office.locationId)) continue;
         entries.push({
           officeId: office.id,
           officeName: office.name,
           locationId: office.locationId,
           locationName: office.locationName,
           slot: entry.slot,
-          startTime: entry.startTime,
-          endTime: entry.endTime,
-          note: entry.note,
+          startTime: fullDetail ? entry.startTime : null,
+          endTime: fullDetail ? entry.endTime : null,
+          note: fullDetail ? entry.note : null,
         });
       }
       if (entries.length === 0) continue;
@@ -285,6 +290,7 @@ export async function loadWhoIsComing(params: {
 
   return {
     days: buildWhoIsComing({
+      viewerId,
       dayKeys,
       followedIds,
       subscribedLocationIds,
