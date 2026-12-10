@@ -13,6 +13,7 @@ import { getCurrentBaseOffice } from "./base-office-service";
 import { isUniqueViolation } from "./db-errors";
 import { plannerNotificationsEnabled } from "./notify-gate";
 import { canNotifyPlannerUser } from "./pilot-service";
+import { arePlansShared } from "./privacy";
 import { resolvePlansForDays } from "./recurring-service";
 import { getAudienceForUser } from "./subscription-service";
 
@@ -63,20 +64,25 @@ export type ArrivalOffice = {
   time: string | null;
 };
 
-/** The office to show: the day's tag, else the planned office, else the base office. */
+/**
+ * The office to show: the day's tag, else the planned office, else the base office. When the
+ * target does not share plans (shareMyPlans off), the plan is never read: no planned office and
+ * no planned time, only the tag or the base office. The caller supplies the preference.
+ */
 export async function resolveArrivalOffice(
   targetUserId: string,
   dayKey: string,
   timezone: string,
+  plansShared: boolean,
 ): Promise<ArrivalOffice | null> {
   const [tag, plans] = await Promise.all([
     prisma.dayOfficeTag.findUnique({
       where: { userId_dayKey: { userId: targetUserId, dayKey } },
       select: { officeId: true, office: { select: { name: true } } },
     }),
-    resolvePlansForDays(targetUserId, [dayKey]),
+    plansShared ? resolvePlansForDays(targetUserId, [dayKey]) : Promise.resolve(null),
   ]);
-  const entries = plans.get(dayKey)?.entries ?? [];
+  const entries = plans?.get(dayKey)?.entries ?? [];
   const tagged = tag ? entries.find((entry) => entry.officeId === tag.officeId) : undefined;
   const timedEntry = tagged ?? entries[0];
   const time = timedEntry ? formatPlannedTime(timedEntry) : null;
@@ -156,11 +162,21 @@ export async function fanOutArrival(
 
   const target = await prisma.user.findUnique({
     where: { id: targetUserId },
-    select: { name: true, preferredName: true, email: true },
+    select: {
+      name: true,
+      preferredName: true,
+      email: true,
+      plannerPrefs: { select: { shareMyPlans: true } },
+    },
   });
   if (!target) return skip("target_missing", gated.length);
 
-  const office = await resolveArrivalOffice(targetUserId, dayKey, timezone);
+  const office = await resolveArrivalOffice(
+    targetUserId,
+    dayKey,
+    timezone,
+    arePlansShared(target.plannerPrefs),
+  );
   if (!office) return skip("no_office", gated.length);
 
   const message = formatArrivalMessage({

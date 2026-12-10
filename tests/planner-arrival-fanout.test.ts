@@ -258,4 +258,66 @@ describe("fanOutArrival", () => {
       where: { subscriberId: "f1", targetUserId: "target", dayKey: DAY },
     });
   });
+
+  it("hides the planned office and time when shareMyPlans is off (base office used)", async () => {
+    mocks.prisma.user.findUnique.mockResolvedValue({
+      name: "Asha Rao",
+      preferredName: null,
+      email: "asha@example.com",
+      plannerPrefs: { shareMyPlans: false },
+    });
+    const result = await fanOutArrival("target", DAY, TZ, NOW);
+    expect(result).toMatchObject({ ok: true, notified: 1 });
+    const message = mocks.createInAppNotification.mock.calls[0]![0].message as string;
+    expect(message).toBe("Asha Rao is in the office today (Kolkata HQ)");
+    expect(message).not.toContain("planned:");
+    expect(message).not.toContain("09:00");
+    expect(message).not.toContain("Pune Tower A");
+    expect(mocks.resolvePlansForDays).not.toHaveBeenCalled();
+  });
+
+  it("hides the planned time when shareMyPlans is off but the day has a tag", async () => {
+    mocks.prisma.user.findUnique.mockResolvedValue({
+      name: "Asha Rao",
+      preferredName: null,
+      email: "asha@example.com",
+      plannerPrefs: { shareMyPlans: false },
+    });
+    mocks.prisma.dayOfficeTag.findUnique.mockResolvedValue({
+      officeId: "o1",
+      office: { name: "Pune Tower B" },
+    });
+    await fanOutArrival("target", DAY, TZ, NOW);
+    const message = mocks.createInAppNotification.mock.calls[0]![0].message as string;
+    expect(message).toBe("Asha Rao is in the office today (Pune Tower B)");
+    expect(message).not.toContain("planned:");
+    expect(message).not.toContain("09:00");
+  });
+
+  it("skips with no_office when shareMyPlans is off and only a plan exists", async () => {
+    mocks.prisma.user.findUnique.mockResolvedValue({
+      name: "Asha Rao",
+      preferredName: null,
+      email: "asha@example.com",
+      plannerPrefs: { shareMyPlans: false },
+    });
+    mocks.getCurrentBaseOffice.mockResolvedValue(null);
+    const result = await fanOutArrival("target", DAY, TZ, NOW);
+    expect(result.skipped).toBe("no_office");
+    expect(mocks.prisma.arrivalDispatch.create).not.toHaveBeenCalled();
+    expect(mocks.createInAppNotification).not.toHaveBeenCalled();
+  });
+
+  it("keeps the planned office and time when shareMyPlans is on", async () => {
+    mocks.prisma.user.findUnique.mockResolvedValue({
+      name: "Asha Rao",
+      preferredName: null,
+      email: "asha@example.com",
+      plannerPrefs: { shareMyPlans: true },
+    });
+    await fanOutArrival("target", DAY, TZ, NOW);
+    expect(mocks.createInAppNotification.mock.calls[0]![0].message).toBe(
+      "Asha Rao is in the office today (planned: Pune Tower A, 09:00-13:00)",
+    );
+  });
 });
