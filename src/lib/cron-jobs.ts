@@ -14,7 +14,7 @@ export const CRON_JOBS = [
     scheduleUtc: "Daily at 10:00 UTC",
     scheduleIst: "Daily at 15:30 IST",
     purpose:
-      "Teams backup for hours_started and hours_met only. Primary delivery is from agent heartbeats. Vercel Hobby allows one run per day. Schedule-based reminders are not evaluated on this cron. Also syncs offices from Office Presence (see Offices sync) and then sends the planner evening digest (see Plan digest) after the alerts run.",
+      "Teams backup for hours_started and hours_met only. Primary delivery is from agent heartbeats. Vercel Hobby allows one run per day. Schedule-based reminders are not evaluated on this cron. Also syncs offices from Office Presence first, then sends the planner evening digest for the next working day, after the alerts run.",
     expectedIntervalMs: 24 * 60 * 60 * 1000,
     healthyWithinMs: 2 * 24 * 60 * 60 * 1000,
   },
@@ -233,7 +233,10 @@ export function cronHealth(
 
 export async function listCronJobs(now = new Date()) {
   return Promise.all(
-    CRON_JOBS.map(async (job) => {
+    // Jobs that only run inside another job (plan-digest, offices-sync) are not listed on the
+    // admin page. They still run as part of agent-alerts, and offices can be synced from the
+    // Locations page.
+    CRON_JOBS.filter((job) => !("runsWithin" in job)).map(async (job) => {
       const lastRun = await prisma.cronJobRun.findFirst({
         where: { jobName: job.name },
         orderBy: { startedAt: "desc" },
