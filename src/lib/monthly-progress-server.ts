@@ -3,7 +3,16 @@ import type { ApprovedExemptions } from "./compliance-exemptions";
 import { DEFAULT_PILOT_START_MONTH_KEY, fiscalYearConfigFromApp, getAppConfig } from "./app-config";
 import { prisma } from "./db";
 import {
-  countExemptQualifyingDays,
+  buildMonthlyProgressScoring,
+  DEFAULT_MONTHLY_POINTS_TARGET,
+  resolveMonthComplianceScored,
+  selectScorerForMonth,
+  type BaseOfficeEntry,
+  type ComplianceScorer,
+  type OfficePointsRef,
+  type ScorerConfig,
+} from "./compliance-points";
+import {
   countOfficeVisitDays,
   countQualifyingDays,
   dayCountsAsVisited,
@@ -12,17 +21,64 @@ import {
   dayQualifiesForTarget,
   fiscalYearLabel,
   fiscalYearStartYear,
-  getMonthlyProgressState,
   isCompliantYearMonthStatus,
   isPrePilotMonth,
   monthKeyInTimezone,
   monthKeysInFiscalYear,
-  resolveMonthCompliance,
   type MonthlyProgress,
   type YearCompliance,
   type YearMonthNoDataReason,
 } from "./monthly-progress";
 import { daysInMonth, parseMonthKey } from "./month-range";
+import { getBaseOfficeHistory } from "./planner/base-office-service";
+import { effectivePointsPerDay, OFFICE_POINTS_SELECT } from "./planner/office-points";
+
+/** Scoring settings from AppConfig that decide, per month, days or points. */
+export type PointsScoringConfig = {
+  monthlyPointsTarget: number;
+  pointsStartMonthKey: string;
+};
+
+async function resolvePointsScoringConfig(
+  provided?: PointsScoringConfig,
+): Promise<PointsScoringConfig> {
+  if (provided) return provided;
+  const config = await getAppConfig();
+  return {
+    monthlyPointsTarget: config.monthlyPointsTarget ?? DEFAULT_MONTHLY_POINTS_TARGET,
+    pointsStartMonthKey: config.pointsStartMonthKey ?? "",
+  };
+}
+
+function scorerConfig(monthlyDaysTarget: number, points: PointsScoringConfig): ScorerConfig {
+  return {
+    monthlyDaysTarget,
+    monthlyPointsTarget: points.monthlyPointsTarget,
+    pointsStartMonthKey: points.pointsStartMonthKey,
+  };
+}
+
+/** DayOfficeTag rows for one month as scorer input (day key to offices with points). */
+export async function loadDayOfficesForMonth(
+  userId: string,
+  monthKey: string,
+): Promise<Record<string, OfficePointsRef[]>> {
+  const tags = await prisma.dayOfficeTag.findMany({
+    where: { userId, dayKey: { startsWith: `${monthKey}-` } },
+    select: {
+      dayKey: true,
+      officeId: true,
+      office: { select: OFFICE_POINTS_SELECT },
+    },
+  });
+  const result: Record<string, OfficePointsRef[]> = {};
+  for (const tag of tags) {
+    const list = result[tag.dayKey] ?? [];
+    list.push({ officeId: tag.officeId, pointsPerDay: effectivePointsPerDay(tag.office) });
+    result[tag.dayKey] = list;
+  }
+  return result;
+}
 
 export async function getMonthlyProgress(
   userId: string,
@@ -32,57 +88,72 @@ export async function getMonthlyProgress(
   referenceDate: Date = new Date(),
   monthKey?: string,
   approvedExemptions?: ApprovedExemptions,
+  /** Optional: pass AppConfig points settings to skip a config read. */
+  pointsConfig?: PointsScoringConfig,
 ): Promise<MonthlyProgress> {
   const targetMonth = monthKey ?? monthKeyInTimezone(referenceDate, timezone);
   const dayKeys = dayKeysForMonth(targetMonth, timezone, referenceDate);
   const dailyHours = await Promise.all(
     dayKeys.map((dayKey) => aggregateHoursForDay(userId, timezone, dayKey)),
   );
-  const qualifyingDayKeys = new Set(
-    dayKeys.filter((_, index) => dayCountsAsVisited(dailyHours[index] ?? 0)),
-  );
-  const qualifyingDays = qualifyingDayKeys.size;
+
+  const points = await resolvePointsScoringConfig(pointsConfig);
+  const scorer = selectScorerForMonth(targetMonth, scorerConfig(monthlyDaysTarget, points));
+  // Day and office context is only loaded for points months. Day months stay as before.
+  let dayOffices: Record<string, OfficePointsRef[]> | undefined;
+  let baseOfficeHistory: BaseOfficeEntry[] | undefined;
+  if (scorer.mode === "points") {
+    [dayOffices, baseOfficeHistory] = await Promise.all([
+      loadDayOfficesForMonth(userId, targetMonth),
+      getBaseOfficeHistory(userId),
+    ]);
+  }
+
   const exemptDayKeysInMonth =
     approvedExemptions?.dayKeys.filter((dayKey) => dayKey.startsWith(`${targetMonth}-`)) ?? [];
   const hasMonthExemption = approvedExemptions?.monthKeys.includes(targetMonth) ?? false;
-  const effectiveQualifyingDays = hasMonthExemption
-    ? qualifyingDays
-    : countExemptQualifyingDays(qualifyingDayKeys, exemptDayKeysInMonth);
-  const naturalMet = qualifyingDays >= monthlyDaysTarget;
-  const metTarget = hasMonthExemption || naturalMet || effectiveQualifyingDays >= monthlyDaysTarget;
+  const score = scorer.scoreMonth({
+    monthKey: targetMonth,
+    dayKeys,
+    dailyHours,
+    dayOffices,
+    baseOfficeHistory,
+    exemptDayKeys: exemptDayKeysInMonth,
+    hasMonthExemption,
+  });
+
   const officeVisitDays = countOfficeVisitDays(dailyHours);
   const totalHours = dailyHours.reduce((sum, hours) => sum + hours, 0);
   const { year, month } = parseMonthKey(targetMonth);
   const daysInCalendarMonth = daysInMonth(year, month);
+  const scoring = buildMonthlyProgressScoring({
+    score,
+    monthlyDaysTarget,
+    daysElapsed: dayKeys.length,
+    daysInCalendarMonth,
+  });
 
   return {
     monthKey: targetMonth,
-    qualifyingDays: hasMonthExemption ? qualifyingDays : effectiveQualifyingDays,
     officeVisitDays,
     totalHours: Math.round(totalHours * 10) / 10,
     daysInMonth: daysInCalendarMonth,
     monthlyDaysTarget,
-    metTarget,
-    remainingDays: Math.max(
-      0,
-      monthlyDaysTarget - (hasMonthExemption ? monthlyDaysTarget : effectiveQualifyingDays),
-    ),
     daysElapsed: dayKeys.length,
-    progressState: getMonthlyProgressState(
-      hasMonthExemption ? monthlyDaysTarget : effectiveQualifyingDays,
-      monthlyDaysTarget,
-      dayKeys.length,
-      daysInCalendarMonth,
-    ),
     days: dayKeys.map((dayKey, i) => ({
       dayKey,
       hours: Math.round((dailyHours[i] ?? 0) * 10) / 10,
       // Per-day hours-met badge (5h); monthly day count uses presence above.
       metTarget: dayQualifiesForTarget(dailyHours[i] ?? 0, hoursTarget),
     })),
+    ...scoring,
   };
 }
 
+/**
+ * Presence days so far this month. This is a day count whatever the scoring mode, because
+ * presence does not depend on points. Use getMonthlyProgress for points.
+ */
 export async function countQualifyingDaysInMonth(
   userId: string,
   timezone: string,
@@ -109,6 +180,10 @@ export async function getYearCompliance(
 ): Promise<YearCompliance> {
   const appConfig = await getAppConfig();
   const fyConfig = fiscalYearConfigFromApp(appConfig);
+  const config = scorerConfig(monthlyDaysTarget, {
+    monthlyPointsTarget: appConfig.monthlyPointsTarget ?? DEFAULT_MONTHLY_POINTS_TARGET,
+    pointsStartMonthKey: appConfig.pointsStartMonthKey ?? "",
+  });
   const year = fiscalYearStartYear(referenceDate, timezone, fyConfig);
   const currentMonthKey = monthKeyInTimezone(referenceDate, timezone);
   const monthKeys = monthKeysInFiscalYear(year, fyConfig);
@@ -122,8 +197,22 @@ export async function getYearCompliance(
   });
   const joinedMonthKey = user ? monthKeyInTimezone(user.createdAt, timezone) : null;
 
+  // Base office history is loaded once, and only when a points month is scored.
+  let baseOfficeHistoryPromise: Promise<BaseOfficeEntry[]> | null = null;
+  const loadBaseOfficeHistory = () => {
+    baseOfficeHistoryPromise ??= getBaseOfficeHistory(userId);
+    return baseOfficeHistoryPromise;
+  };
+
   const monthDetails = await Promise.all(
     monthKeys.map(async (monthKey) => {
+      const scorer: ComplianceScorer = selectScorerForMonth(monthKey, config);
+      const pointsFields = (pointsEarned: number) => ({
+        scoringMode: scorer.mode,
+        pointsEarned,
+        pointsTarget: scorer.target,
+      });
+
       if (monthKey > currentMonthKey) {
         return {
           monthKey,
@@ -133,6 +222,7 @@ export async function getYearCompliance(
           status: "pending" as const,
           hasPendingExemption: pendingMonths.has(monthKey),
           hasPendingPriorCompliance: pendingPriorMonths.has(monthKey),
+          ...pointsFields(0),
         };
       }
 
@@ -141,21 +231,32 @@ export async function getYearCompliance(
         dayKeys.map((dayKey) => aggregateHoursForDay(userId, timezone, dayKey)),
       );
       const hasOfficeData = dailyHours.some((hours) => dayCountsAsVisited(hours));
-      const qualifyingDayKeys = new Set(
-        dayKeys.filter((_, index) => dayCountsAsVisited(dailyHours[index] ?? 0)),
-      );
-      const qualifyingDays = qualifyingDayKeys.size;
       const exemptDayKeysInMonth = exemptions.dayKeys.filter((dayKey) =>
         dayKey.startsWith(`${monthKey}-`),
       );
-      const resolved = resolveMonthCompliance({
+
+      let dayOffices: Record<string, OfficePointsRef[]> | undefined;
+      let baseOfficeHistory: BaseOfficeEntry[] | undefined;
+      if (scorer.mode === "points") {
+        [dayOffices, baseOfficeHistory] = await Promise.all([
+          loadDayOfficesForMonth(userId, monthKey),
+          loadBaseOfficeHistory(),
+        ]);
+      }
+
+      const score = scorer.scoreMonth({
+        monthKey,
+        dayKeys,
+        dailyHours,
+        dayOffices,
+        baseOfficeHistory,
+        exemptDayKeys: exemptDayKeysInMonth,
+        hasMonthExemption: exemptions.monthKeys.includes(monthKey),
+      });
+      const resolved = resolveMonthComplianceScored({
         monthKey,
         currentMonthKey,
-        qualifyingDays,
-        monthlyDaysTarget,
-        hasMonthExemption: exemptions.monthKeys.includes(monthKey),
-        exemptDayKeysInMonth,
-        qualifyingDayKeys,
+        score,
         hasPendingExemption: pendingMonths.has(monthKey),
         hasPendingPriorCompliance: pendingPriorMonths.has(monthKey),
       });
@@ -176,6 +277,7 @@ export async function getYearCompliance(
           noDataReason,
           hasPendingExemption: pendingMonths.has(monthKey),
           hasPendingPriorCompliance: pendingPriorMonths.has(monthKey),
+          ...pointsFields(0),
         };
       }
 

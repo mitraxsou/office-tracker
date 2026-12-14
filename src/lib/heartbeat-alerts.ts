@@ -88,4 +88,15 @@ export async function maybeDispatchHeartbeatAlerts(params: {
   if (types.length > 0) {
     await dispatchUserAlerts(userId, types);
   }
+
+  // First office sighting of the day: tell followers. The planner must never break heartbeat
+  // or sync, so any failure here is logged and swallowed.
+  if (inOffice && !hoursStartedSent) {
+    try {
+      const { fanOutArrival } = await import("./planner/arrival-fanout");
+      await fanOutArrival(userId, dayKey, timezone);
+    } catch (error) {
+      console.error("[planner] arrival fanout failed", error);
+    }
+  }
 }

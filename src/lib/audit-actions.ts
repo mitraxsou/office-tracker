@@ -317,6 +317,59 @@ export const AUDIT_ACTION_GUIDE: Record<AuditAction, AuditActionGuide> = {
     label: "Account access denied",
     summary: "An admin denied a pending account-access request.",
   },
+  location_create: {
+    label: "Location created",
+    summary: "An admin added a location (city) with a points-per-day value.",
+  },
+  location_update: {
+    label: "Location updated",
+    summary: "An admin changed a location name, points per day, or active state.",
+  },
+  location_deactivate: {
+    label: "Location deactivated",
+    summary: "An admin deactivated a location. Existing history is kept.",
+  },
+  office_create: {
+    label: "Office created",
+    summary: "An admin added an office under a location.",
+  },
+  office_update: {
+    label: "Office updated",
+    summary: "An admin renamed or moved an office, or changed its active state.",
+  },
+  office_deactivate: {
+    label: "Office deactivated",
+    summary: "An admin deactivated an office. Offices with history are never deleted.",
+  },
+  office_request_submit: {
+    label: "New office requested",
+    summary: "A user asked for an office that is not in the list yet.",
+  },
+  office_request_approve: {
+    label: "Office request approved",
+    summary: "An admin approved an office request and created the office.",
+  },
+  office_request_reject: {
+    label: "Office request denied",
+    summary: "An admin denied an office request.",
+  },
+  base_office_change: {
+    label: "Base office changed",
+    summary: "A base office was set or changed. It applies from that day, not retroactively.",
+  },
+  planner_pilot_add: {
+    label: "Planner pilot user added",
+    summary: "An admin added a user to the planner pilot list.",
+  },
+  planner_pilot_remove: {
+    label: "Planner pilot user removed",
+    summary: "An admin removed a user from the planner pilot list.",
+  },
+  offices_sync: {
+    label: "Office Presence sync",
+    summary:
+      "Offices were synced from Office Presence (daily job or an admin pressing Sync now). Details show the status and counts. Previews are not recorded.",
+  },
 };
 
 export const INTEGRATION_ALERT_TYPE_GUIDE: Record<string, string> = {

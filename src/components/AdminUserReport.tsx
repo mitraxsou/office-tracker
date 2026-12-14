@@ -189,6 +189,10 @@ type UserReport = {
     monthlyDaysTarget: number;
     metTarget: boolean;
     progressState: MonthlyProgressState;
+    scoringMode?: "days" | "points";
+    pointsEarned?: number;
+    pointsTarget?: number;
+    remainingPoints?: number;
   };
 };
 

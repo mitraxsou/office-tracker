@@ -24,6 +24,10 @@ type UserReportData = {
     remainingDays: number;
     daysElapsed: number;
     progressState: MonthlyProgressState;
+    scoringMode?: "days" | "points";
+    pointsEarned?: number;
+    pointsTarget?: number;
+    remainingPoints?: number;
   };
   dailyTrend: Array<{ date: string; totalHours: number; laptopActiveHours: number; metTarget: boolean }>;
   visits: Array<{

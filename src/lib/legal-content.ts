@@ -36,6 +36,14 @@ export const PRIVACY_SECTIONS = [
     ],
   },
   {
+    title: "Office planner and following",
+    items: [
+      "Followers see the days and times you choose to plan, your base office, and your today's office tag. Followers who turn on arrival alerts also get a message when you arrive at the office. They do not see your hours, Wi-Fi names or visit history",
+      "Planner notifications (evening digest and arrival alerts) are limited to a small pilot group while the feature is in testing",
+      "You can turn sharing off at any time in your planner preferences: hide your plans, stop new followers (current followers are removed), or switch off the digest and arrival alerts",
+    ],
+  },
+  {
     title: "Retention and sharing",
     items: [
       "Heartbeats are purged on a rolling schedule (see admin maintenance settings)",

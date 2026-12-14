@@ -35,6 +35,9 @@ export async function PATCH(request: Request) {
   let body: {
     hoursTarget?: number;
     monthlyDaysTarget?: number;
+    monthlyPointsTarget?: number;
+    pointsStartMonthKey?: string;
+    plannerReleasedToAll?: boolean;
     officeSsids?: string[];
     maxDevicesPerUser?: number;
     allowRegistration?: boolean;
@@ -74,6 +77,37 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "Invalid monthlyDaysTarget" }, { status: 400 });
     }
     update.monthlyDaysTarget = validated;
+  }
+
+  if (body.monthlyPointsTarget !== undefined) {
+    const validated = validateMonthlyDaysTarget(body.monthlyPointsTarget);
+    if (validated === null) {
+      return NextResponse.json(
+        { error: "monthlyPointsTarget must be a whole number from 1 to 31" },
+        { status: 400 },
+      );
+    }
+    update.monthlyPointsTarget = validated;
+  }
+
+  if (body.pointsStartMonthKey !== undefined) {
+    if (
+      typeof body.pointsStartMonthKey !== "string" ||
+      (body.pointsStartMonthKey !== "" && !isValidMonthKey(body.pointsStartMonthKey))
+    ) {
+      return NextResponse.json(
+        { error: "Invalid pointsStartMonthKey (expected YYYY-MM or empty)" },
+        { status: 400 },
+      );
+    }
+    update.pointsStartMonthKey = body.pointsStartMonthKey;
+  }
+
+  if (body.plannerReleasedToAll !== undefined) {
+    if (typeof body.plannerReleasedToAll !== "boolean") {
+      return NextResponse.json({ error: "Invalid plannerReleasedToAll" }, { status: 400 });
+    }
+    update.plannerReleasedToAll = body.plannerReleasedToAll;
   }
 
   if (body.officeSsids !== undefined) {
@@ -206,10 +240,25 @@ export async function PATCH(request: Request) {
     backfill = await backfillHeartbeatsAndVisitsAfterAllowlistChange(config.officeSsids);
   }
 
+  const pointsPrevious: Record<string, unknown> = {};
+  if (update.monthlyPointsTarget !== undefined) {
+    pointsPrevious.monthlyPointsTarget = prevConfig.monthlyPointsTarget;
+  }
+  if (update.pointsStartMonthKey !== undefined) {
+    pointsPrevious.pointsStartMonthKey = prevConfig.pointsStartMonthKey;
+  }
+  if (update.plannerReleasedToAll !== undefined) {
+    pointsPrevious.plannerReleasedToAll = prevConfig.plannerReleasedToAll;
+  }
+
   await logAuditEvent({
     actorId: admin.id,
     action: "config_update",
-    details: { ...update, backfill } as Record<string, unknown>,
+    details: {
+      ...update,
+      backfill,
+      ...(Object.keys(pointsPrevious).length > 0 ? { previous: pointsPrevious } : {}),
+    } as Record<string, unknown>,
   });
 
   return NextResponse.json({ config, backfill });

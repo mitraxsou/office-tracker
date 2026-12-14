@@ -8,6 +8,18 @@ import {
   verifyLoginOtp,
 } from "../src/lib/otp-auth";
 
+/** Config fields these tests do not care about (keeps fixtures assignable to AppConfigData). */
+const CONFIG_FIELDS_NOT_UNDER_TEST = {
+  monthlyPointsTarget: 0,
+  pointsStartMonthKey: "",
+  plannerReleasedToAll: false,
+  agentMode: "poll",
+  agentRolloutMode: "everyone" as const,
+  agentFleetStableVersion: "",
+  agentCanaryVersion: "",
+  agentRolloutAllowlistEmails: [] as string[],
+};
+
 vi.mock("../src/lib/db", () => ({
   prisma: {
     user: {
@@ -82,6 +94,7 @@ describe("isOtpSelfRegistrationAllowed", () => {
       pilotStartMonthKey: "2026-09",
       fiscalYearStartMonth: 4,
       fiscalYearEndMonth: 3,
+      ...CONFIG_FIELDS_NOT_UNDER_TEST,
     });
     await expect(isOtpSelfRegistrationAllowed()).resolves.toBe(true);
 
@@ -101,6 +114,7 @@ describe("isOtpSelfRegistrationAllowed", () => {
       pilotStartMonthKey: "2026-09",
       fiscalYearStartMonth: 4,
       fiscalYearEndMonth: 3,
+      ...CONFIG_FIELDS_NOT_UNDER_TEST,
     });
     await expect(isOtpSelfRegistrationAllowed()).resolves.toBe(false);
   });
@@ -126,6 +140,7 @@ describe("sendLoginOtp", () => {
       pilotStartMonthKey: "2026-09",
       fiscalYearStartMonth: 4,
       fiscalYearEndMonth: 3,
+      ...CONFIG_FIELDS_NOT_UNDER_TEST,
     });
     vi.mocked(prisma.loginOtp.deleteMany).mockResolvedValue({ count: 0 });
   });
@@ -152,6 +167,7 @@ describe("sendLoginOtp", () => {
       pilotStartMonthKey: "2026-09",
       fiscalYearStartMonth: 4,
       fiscalYearEndMonth: 3,
+      ...CONFIG_FIELDS_NOT_UNDER_TEST,
     });
     vi.mocked(prisma.user.findUnique).mockResolvedValue(null);
     const result = await sendLoginOtp("user@pwc.com");
@@ -273,6 +289,7 @@ describe("findOrCreateUserByOtp", () => {
       pilotStartMonthKey: "2026-09",
       fiscalYearStartMonth: 4,
       fiscalYearEndMonth: 3,
+      ...CONFIG_FIELDS_NOT_UNDER_TEST,
     });
   });
 

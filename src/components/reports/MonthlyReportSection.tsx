@@ -9,6 +9,7 @@ import {
 import { VisitCalendar } from "@/components/reports/VisitCalendar";
 import {
   countPresenceDaysFromTrend,
+  formatPointsProgress,
   type MonthlyProgressState,
 } from "@/lib/monthly-progress";
 import { formatHours } from "@/lib/visits";
@@ -54,6 +55,10 @@ export type MonthlyReportSectionProps = {
     daysInMonth: number;
     monthlyDaysTarget: number;
     progressState: MonthlyProgressState;
+    /** Points fields. Only used when scoringMode is "points". */
+    scoringMode?: "days" | "points";
+    pointsEarned?: number;
+    pointsTarget?: number;
   };
   dailyTrend: MonthlyReportDailyTrend[];
   visits: MonthlyReportVisit[];
@@ -110,6 +115,10 @@ export function MonthlyReportSection({
   );
 
   const progress = monthlyProgress;
+  const pointsMonth =
+    progress.scoringMode === "points" &&
+    typeof progress.pointsEarned === "number" &&
+    typeof progress.pointsTarget === "number";
   const monthlyTone = progressStateToTone(progress.progressState);
   const agentTone: KpiTone = pulse.agentHealthy ? "success" : "danger";
   const pulseTimeline = pulse.pulseTimeline24h ?? Array(24).fill(0);
@@ -123,12 +132,26 @@ export function MonthlyReportSection({
   return (
     <div id="month-overview" className="scroll-mt-20 space-y-4">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard
-          label="Office days counted"
-          value={`${presenceDays} / ${progress.monthlyDaysTarget}`}
-          tooltip={`Days this month with office presence (same days as the chart and calendar below). Monthly goal is ${progress.monthlyDaysTarget} visit days. The ${hoursTarget}h daily target is tracked separately for hours met.`}
-          tone={monthlyTone}
-        />
+        {pointsMonth ? (
+          <KpiCard
+            label="Points this month"
+            value={`${progress.pointsEarned} / ${progress.pointsTarget}`}
+            tooltip={`Each office day earns the points of that day's office (highest value if more than one office). Monthly goal is ${progress.pointsTarget} points. The ${hoursTarget}h daily target is tracked separately for hours met.`}
+            tone={monthlyTone}
+          >
+            <p className="mt-1 text-[10px] text-muted">
+              {formatPointsProgress(progress.pointsEarned!, progress.pointsTarget!)} from{" "}
+              {presenceDays} office day{presenceDays === 1 ? "" : "s"}
+            </p>
+          </KpiCard>
+        ) : (
+          <KpiCard
+            label="Office days counted"
+            value={`${presenceDays} / ${progress.monthlyDaysTarget}`}
+            tooltip={`Days this month with office presence (same days as the chart and calendar below). Monthly goal is ${progress.monthlyDaysTarget} visit days. The ${hoursTarget}h daily target is tracked separately for hours met.`}
+            tone={monthlyTone}
+          />
+        )}
         <KpiCard
           label="Days met hours"
           value={`${hoursMetDays} / ${progress.daysInMonth}`}

@@ -155,6 +155,47 @@ export function describeMonthlyDayJourney(input: {
   };
 }
 
+function pointsNoun(count: number): string {
+  return count === 1 ? "point" : "points";
+}
+
+/** "3 of 8 points" for the monthly score. */
+export function formatPointsProgress(pointsEarned: number, pointsTarget: number): string {
+  const target = Math.max(1, pointsTarget);
+  const earned = Math.max(0, pointsEarned);
+  return `${earned} of ${target} ${pointsNoun(target)}`;
+}
+
+/** "Pune day = 4 points" for the user's base office, or null when there is no base office. */
+export function formatBaseOfficeDayRule(
+  locationName: string | null | undefined,
+  pointsPerDay: number | null | undefined,
+): string | null {
+  const name = (locationName ?? "").trim();
+  if (!name || typeof pointsPerDay !== "number" || !Number.isFinite(pointsPerDay)) return null;
+  return `${name} day = ${pointsPerDay} ${pointsNoun(pointsPerDay)}`;
+}
+
+/**
+ * Small hint for points months: "3 of 8 points (Pune day = 4 points)". The rule part is left
+ * out when there is no base office.
+ */
+export function formatPointsHint(input: {
+  pointsEarned: number;
+  pointsTarget: number;
+  dayRule?: string | null;
+}): string {
+  const base = formatPointsProgress(input.pointsEarned, input.pointsTarget);
+  return input.dayRule ? `${base} (${input.dayRule})` : base;
+}
+
+/** Label for points still needed: "5 points to go" or the met label. */
+export function pointsToGoLabel(pointsEarned: number, pointsTarget: number): string {
+  const remaining = Math.max(0, pointsTarget - pointsEarned);
+  if (remaining === 0) return "Monthly points target met";
+  return `${remaining} ${pointsNoun(remaining)} to go`;
+}
+
 export function monthKeyInTimezone(date: Date, timezone: string): string {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: timezone,
@@ -204,6 +245,15 @@ export type MonthlyProgress = {
   daysElapsed: number;
   progressState: MonthlyProgressState;
   days: MonthlyProgressDay[];
+  /**
+   * Points fields, set by getMonthlyProgress. "points" only for months at or after the admin
+   * points start month. In "days" mode pointsEarned and pointsTarget equal the day figures.
+   * Optional so older callers and fixtures keep compiling.
+   */
+  scoringMode?: "days" | "points";
+  pointsEarned?: number;
+  pointsTarget?: number;
+  remainingPoints?: number;
 };
 
 export type YearMonthComplianceStatus =
@@ -224,6 +274,10 @@ export type YearMonthCompliance = {
   noDataReason?: YearMonthNoDataReason;
   hasPendingExemption?: boolean;
   hasPendingPriorCompliance?: boolean;
+  /** "points" only for months at or after the admin points start month. */
+  scoringMode?: "days" | "points";
+  pointsEarned?: number;
+  pointsTarget?: number;
 };
 
 export type YearCompliance = {
@@ -309,16 +363,23 @@ export function yearMonthTooltipText(
     }
     return `${label}: No data for this month`;
   }
+  const usesPoints =
+    month.scoringMode === "points" &&
+    typeof month.pointsEarned === "number" &&
+    typeof month.pointsTarget === "number";
+  const score = usesPoints
+    ? `${month.pointsEarned}/${month.pointsTarget} points`
+    : `${month.qualifyingDays}/${month.monthlyDaysTarget} qualifying days`;
   if (visual === "compliant") {
     if (month.status === "exemption") {
-      return `${label}: Compliant (HR exemption logged by admin, ${month.qualifyingDays}/${month.monthlyDaysTarget} qualifying days)`;
+      return `${label}: Compliant (HR exemption logged by admin, ${score})`;
     }
-    return `${label}: Compliant (${month.qualifyingDays}/${month.monthlyDaysTarget} qualifying days)`;
+    return `${label}: Compliant (${score})`;
   }
   if (visual === "in_progress") {
-    return `${label}: In progress (${month.qualifyingDays}/${month.monthlyDaysTarget} qualifying days so far)`;
+    return `${label}: In progress (${score} so far)`;
   }
-  return `${label}: Non-compliant (${month.qualifyingDays}/${month.monthlyDaysTarget} qualifying days)`;
+  return `${label}: Non-compliant (${score})`;
 }
 
 export function yearMonthStatus(

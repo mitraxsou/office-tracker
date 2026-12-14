@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
+  formatPointsProgress,
   getYearMonthVisualStatus,
   type YearCompliance,
   type YearMonthVisualStatus,
@@ -30,6 +31,9 @@ type MonthReportData = {
     qualifyingDays: number;
     officeVisitDays: number;
     monthlyDaysTarget: number;
+    scoringMode?: "days" | "points";
+    pointsEarned?: number;
+    pointsTarget?: number;
   };
 };
 
@@ -183,6 +187,8 @@ export function YearComplianceMeter({
     );
 
   const targetDays = compliance.monthDetails[0]?.monthlyDaysTarget ?? 8;
+  const firstPointsMonth = compliance.monthDetails.find((m) => m.scoringMode === "points");
+  const targetPoints = firstPointsMonth?.pointsTarget ?? null;
   const selectedMonthDetail = compliance.monthDetails.find((m) => m.monthKey === selectedMonth);
   const canRequestExemption =
     !!selectedMonthDetail &&
@@ -198,7 +204,11 @@ export function YearComplianceMeter({
           </p>
           {!compact && (
             <p className="mt-1 text-xs text-muted">
-              {targetDays} qualifying days per month. Green = met target or HR exemption logged by
+              {targetDays} qualifying days per month
+              {firstPointsMonth && targetPoints !== null
+                ? `, or ${targetPoints} points per month from ${formatMonthLabel(firstPointsMonth.monthKey, timezone)}`
+                : ""}
+              . Green = met target or HR exemption logged by
               admin. Click a month to view details or notify admin of an HR exemption you already have.
             </p>
           )}
@@ -301,8 +311,15 @@ export function YearComplianceMeter({
           {monthReport && !monthLoading && (
             <>
               <p className="mt-2 text-xs text-muted">
-                {monthReport.monthlyProgress.qualifyingDays}/
-                {monthReport.monthlyProgress.monthlyDaysTarget} qualifying days ·{" "}
+                {monthReport.monthlyProgress.scoringMode === "points" &&
+                typeof monthReport.monthlyProgress.pointsEarned === "number" &&
+                typeof monthReport.monthlyProgress.pointsTarget === "number"
+                  ? `${formatPointsProgress(
+                      monthReport.monthlyProgress.pointsEarned,
+                      monthReport.monthlyProgress.pointsTarget,
+                    )} from ${monthReport.monthlyProgress.qualifyingDays} qualifying days`
+                  : `${monthReport.monthlyProgress.qualifyingDays}/${monthReport.monthlyProgress.monthlyDaysTarget} qualifying days`}{" "}
+                ·{" "}
                 {monthReport.monthlyProgress.officeVisitDays} day
                 {monthReport.monthlyProgress.officeVisitDays === 1 ? "" : "s"} with office
                 presence

@@ -9,6 +9,8 @@ import {
 } from "@/lib/auth";
 import { revokeExpiredPendingTokens } from "@/lib/token-expiry";
 import { logAuditEvent } from "@/lib/audit-log";
+import { getActiveOffice } from "@/lib/planner/office-service";
+import { setBaseOffice } from "@/lib/planner/base-office-service";
 import { buildInstallCommand, buildUpdateCommand } from "@/lib/agent-branding";
 import { resolveAgentTargetVersionFromConfig } from "@/lib/agent-rollout";
 import { isDeviceAgentVersionStale } from "@/lib/agent-update";
@@ -135,7 +137,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  let body: { email?: string; password?: string; name?: string; issueToken?: boolean };
+  let body: {
+    email?: string;
+    password?: string;
+    name?: string;
+    issueToken?: boolean;
+    baseOfficeId?: unknown;
+  };
   try {
     body = await request.json();
   } catch {
@@ -149,6 +157,13 @@ export async function POST(request: Request) {
       { error: "email and password (min 8 chars) are required" },
       { status: 400 },
     );
+  }
+
+  // Optional here so account creation never fails when no offices exist yet. The admin form
+  // asks for it when offices exist, and users without one see the dashboard banner.
+  const baseOfficeId = typeof body.baseOfficeId === "string" ? body.baseOfficeId.trim() : "";
+  if (baseOfficeId && !(await getActiveOffice(baseOfficeId))) {
+    return NextResponse.json({ error: "That base office is not available" }, { status: 400 });
   }
 
   try {
@@ -174,6 +189,10 @@ export async function POST(request: Request) {
         targetUserId: user.id,
         details: { label: "Initial laptop" },
       });
+    }
+
+    if (baseOfficeId) {
+      await setBaseOffice(user.id, baseOfficeId, "admin", admin.id, user.timezone);
     }
 
     const installCommand = plainAgentToken

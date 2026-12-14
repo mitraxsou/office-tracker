@@ -1,7 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { copyToClipboard } from "@/lib/clipboard";
+import { BaseOfficePicker } from "@/components/BaseOfficePicker";
+import {
+  selectableLocationGroups,
+  type OfficeLocationGroup,
+} from "@/lib/planner/office-validation";
 
 type Props = {
   onUserCreated: () => void;
@@ -20,9 +25,29 @@ export function AdminUserManagement({ onUserCreated }: Props) {
     token: string;
   } | null>(null);
   const [copied, setCopied] = useState<"cmd" | "update" | "token" | null>(null);
+  const [officeGroups, setOfficeGroups] = useState<OfficeLocationGroup[]>([]);
+  const [baseOfficeId, setBaseOfficeId] = useState("");
+  const baseOfficeRequired = selectableLocationGroups(officeGroups).length > 0;
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/settings/base-office")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data) setOfficeGroups(data.locations ?? []);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
+    if (baseOfficeRequired && !baseOfficeId) {
+      setError("Choose a base office for this user");
+      return;
+    }
     setLoading(true);
     setError(null);
     setResult(null);
@@ -30,7 +55,12 @@ export function AdminUserManagement({ onUserCreated }: Props) {
     const res = await fetch("/api/admin/users", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password, name: name || undefined }),
+      body: JSON.stringify({
+        email,
+        password,
+        name: name || undefined,
+        baseOfficeId: baseOfficeId || undefined,
+      }),
     });
 
     setLoading(false);
@@ -52,6 +82,7 @@ export function AdminUserManagement({ onUserCreated }: Props) {
     setEmail("");
     setName("");
     setPassword("");
+    setBaseOfficeId("");
     onUserCreated();
   }
 
@@ -104,6 +135,19 @@ export function AdminUserManagement({ onUserCreated }: Props) {
             className="mt-1 w-full rounded-lg border px-3 py-2 font-mono"
           />
         </label>
+        {baseOfficeRequired && (
+          <div className="sm:col-span-2">
+            <BaseOfficePicker
+              groups={officeGroups}
+              value={baseOfficeId}
+              onChange={setBaseOfficeId}
+              id="new-user-base-office"
+              required
+              showHelp={false}
+              allowRequest={false}
+            />
+          </div>
+        )}
         <div className="sm:col-span-2">
           <button type="submit" disabled={loading} className="btn-primary px-4 py-2 disabled:opacity-50">
             {loading ? "Creating..." : "Create user and issue install token"}

@@ -2,6 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { BaseOfficePicker } from "@/components/BaseOfficePicker";
+import {
+  selectableLocationGroups,
+  type OfficeLocationGroup,
+} from "@/lib/planner/office-validation";
 
 type AccessRequest = {
   id: string;
@@ -43,6 +48,23 @@ export function AdminAccountAccessRequests() {
     void load();
   }, [load]);
 
+  const [officeGroups, setOfficeGroups] = useState<OfficeLocationGroup[]>([]);
+  const [offices, setOffices] = useState<Record<string, string>>({});
+  const baseOfficeRequired = selectableLocationGroups(officeGroups).length > 0;
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/settings/base-office")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data) setOfficeGroups(data.locations ?? []);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   async function review(id: string, action: "approve" | "reject") {
     setBusyId(id);
     setError(null);
@@ -50,7 +72,11 @@ export function AdminAccountAccessRequests() {
       const res = await fetch(`/api/admin/account-access-requests/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, adminNote: notes[id] ?? "" }),
+        body: JSON.stringify({
+          action,
+          adminNote: notes[id] ?? "",
+          baseOfficeId: action === "approve" ? offices[id] || undefined : undefined,
+        }),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
@@ -108,10 +134,24 @@ export function AdminAccountAccessRequests() {
               onChange={(e) => setNotes((prev) => ({ ...prev, [row.id]: e.target.value }))}
               className="mt-1 w-full rounded border px-2 py-1.5 text-sm"
             />
+            {baseOfficeRequired && (
+              <div className="mt-3">
+                <BaseOfficePicker
+                  groups={officeGroups}
+                  value={offices[row.id] ?? ""}
+                  onChange={(officeId) => setOffices((prev) => ({ ...prev, [row.id]: officeId }))}
+                  id={`request-base-office-${row.id}`}
+                  label="Base office for the new user"
+                  required
+                  showHelp={false}
+                  allowRequest={false}
+                />
+              </div>
+            )}
             <div className="mt-3 flex flex-wrap gap-2">
               <button
                 type="button"
-                disabled={busyId === row.id}
+                disabled={busyId === row.id || (baseOfficeRequired && !offices[row.id])}
                 onClick={() => void review(row.id, "approve")}
                 className="btn-primary px-3 py-1.5 text-sm disabled:opacity-50"
               >

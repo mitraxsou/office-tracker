@@ -15,7 +15,7 @@ export async function PATCH(
   }
 
   const { id } = await params;
-  let body: { action?: string; adminNote?: string };
+  let body: { action?: string; adminNote?: string; baseOfficeId?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -32,6 +32,7 @@ export async function PATCH(
       id,
       adminId: admin.id,
       adminNote: body.adminNote,
+      baseOfficeId: typeof body.baseOfficeId === "string" ? body.baseOfficeId : null,
     });
     if (!result.ok) {
       return NextResponse.json({ error: result.error }, { status: result.status });
