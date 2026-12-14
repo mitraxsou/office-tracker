@@ -86,6 +86,9 @@ export function BaseOfficePicker({
             {group.offices.map((office) => (
               <option key={office.id} value={office.id}>
                 {office.name}
+                {office.pointsPerDay !== undefined && office.pointsPerDay !== group.pointsPerDay
+                  ? ` (${office.pointsPerDay} ${office.pointsPerDay === 1 ? "point" : "points"} per day)`
+                  : ""}
               </option>
             ))}
           </optgroup>

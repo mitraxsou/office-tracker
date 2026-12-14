@@ -365,6 +365,11 @@ export const AUDIT_ACTION_GUIDE: Record<AuditAction, AuditActionGuide> = {
     label: "Planner pilot user removed",
     summary: "An admin removed a user from the planner pilot list.",
   },
+  offices_sync: {
+    label: "Office Presence sync",
+    summary:
+      "Offices were synced from Office Presence (daily job or an admin pressing Sync now). Details show the status and counts. Previews are not recorded.",
+  },
 };
 
 export const INTEGRATION_ALERT_TYPE_GUIDE: Record<string, string> = {

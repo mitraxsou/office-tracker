@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { adminApi } from "@/components/admin-locations-api";
 import {
   describeOfficeCounts,
+  describeSyncedOffice,
+  isOfficeReadOnly,
   parsePointsInput,
   sortLocationsForAdmin,
   type AdminLocationRow,
@@ -157,6 +159,21 @@ function OfficeRow({
         : `${office.name} has history, so it was deactivated instead.`,
     );
     onChanged();
+  }
+
+  if (isOfficeReadOnly(office)) {
+    // Synced from Office Presence: name, points and active are read-only here.
+    return (
+      <li className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className={office.active ? "font-medium" : "font-medium text-muted"}>{office.name}</span>
+          <StatusBadge active={office.active} />
+          <span className="badge-pending rounded px-2 py-0.5 text-xs">Synced from Office Presence</span>
+          <span className="text-xs text-muted">{describeSyncedOffice(office)}</span>
+        </div>
+        <span className="text-xs text-muted">Managed in Office Presence</span>
+      </li>
+    );
   }
 
   return (
@@ -367,7 +384,9 @@ export function AdminLocationsManager({ locations }: { locations: AdminLocationR
         <h2 className="text-lg font-medium">Locations</h2>
         <p className="mb-4 mt-1 text-sm text-muted">
           A location is a city. Every office in it earns the same points per day, from 1 to{" "}
-          {MAX_POINTS_PER_DAY}. Deactivating keeps history, so past months do not change.
+          {MAX_POINTS_PER_DAY}. Deactivating keeps history, so past months do not change. These
+          points only apply to offices without their own points. Offices synced from Office
+          Presence use the points set there.
         </p>
 
         <form onSubmit={addLocation} className="mb-5 flex flex-wrap items-end gap-3">

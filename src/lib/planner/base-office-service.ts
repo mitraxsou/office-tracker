@@ -12,6 +12,7 @@ import {
   type BaseOfficeEntry,
 } from "./base-office-history";
 import { getActiveOffice, hasActiveOffices, type ServiceResult } from "./office-service";
+import { effectivePointsPerDay, OFFICE_POINTS_SELECT } from "./office-points";
 
 export type BaseOfficeSetBy = "user" | "admin";
 
@@ -36,7 +37,7 @@ export async function getBaseOfficeHistory(userId: string): Promise<BaseOfficeEn
       officeId: true,
       effectiveFrom: true,
       createdAt: true,
-      office: { select: { location: { select: { pointsPerDay: true } } } },
+      office: { select: OFFICE_POINTS_SELECT },
     },
   });
   return toBaseOfficeHistory(rows);
@@ -56,7 +57,7 @@ export async function getBaseOfficeHistoryForUsers(
       officeId: true,
       effectiveFrom: true,
       createdAt: true,
-      office: { select: { location: { select: { pointsPerDay: true } } } },
+      office: { select: OFFICE_POINTS_SELECT },
     },
   });
   const byUser = new Map<string, typeof rows>();
@@ -87,6 +88,7 @@ export async function getCurrentBaseOffice(
       office: {
         select: {
           name: true,
+          pointsPerDay: true,
           location: { select: { id: true, name: true, pointsPerDay: true } },
         },
       },
@@ -99,7 +101,7 @@ export async function getCurrentBaseOffice(
     officeName: last.office.name,
     locationId: last.office.location.id,
     locationName: last.office.location.name,
-    pointsPerDay: last.office.location.pointsPerDay,
+    pointsPerDay: effectivePointsPerDay(last.office),
     effectiveFrom: last.effectiveFrom,
   };
 }
@@ -167,7 +169,7 @@ export async function setBaseOffice(
       officeId: office.id,
       officeName: office.name,
       locationName: office.location.name,
-      pointsPerDay: office.location.pointsPerDay,
+      pointsPerDay: effectivePointsPerDay(office),
       previousOfficeId: current?.officeId ?? null,
       effectiveFrom,
     },

@@ -5,7 +5,11 @@ import { deactivateOffice, updateOffice } from "@/lib/planner/office-service";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
-/** PATCH update an office. Body: any of { name, locationId, active }. */
+/**
+ * PATCH update an office. Body: any of { name, locationId, active }. For an office synced from
+ * Office Presence only locationId can change (name, points and active are read-only and
+ * answer 400). pointsPerDay is never editable here.
+ */
 export async function PATCH(request: Request, { params }: RouteContext) {
   const auth = await requirePlannerAdmin();
   if (!auth.ok) return auth.response;
@@ -20,6 +24,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
     name: parsed.body.name,
     locationId: parsed.body.locationId,
     active: parsed.body.active,
+    pointsPerDay: parsed.body.pointsPerDay,
   });
   if (!result.ok) return serviceFailure(result);
   return NextResponse.json({ ok: true, office: result.office });

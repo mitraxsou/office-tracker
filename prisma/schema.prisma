@@ -698,11 +698,24 @@ model Office {
   active     Boolean  @default(true)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
+  // Office Presence sync (all optional, so manually created offices stay valid).
+  // externalSource is "office-presence" for synced offices. pointsPerDay overrides the
+  // location's points when set. latitude, longitude, radiusMeters and addressLabel are
+  // stored for reference only.
+  externalSource String?
+  externalId     String?
+  pointsPerDay   Int?
+  latitude       Float?
+  longitude      Float?
+  radiusMeters   Int?
+  addressLabel   String?
+  syncedAt       DateTime?
   baseOfficeUsers UserBaseOffice[]
   dayTags         DayOfficeTag[]
   plans           OfficePlan[]
   recurringRules  RecurringPlanRule[]
 
+  @@unique([externalSource, externalId])
   @@index([locationId])
 }
 

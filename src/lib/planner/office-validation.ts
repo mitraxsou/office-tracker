@@ -67,7 +67,8 @@ export type OfficeLocationGroup = {
   id: string;
   name: string;
   pointsPerDay: number;
-  offices: Array<{ id: string; name: string }>;
+  /** pointsPerDay is the office's effective points (own value, else the location's). */
+  offices: Array<{ id: string; name: string; pointsPerDay?: number }>;
 };
 
 /** Locations that have at least one office, for selectors. */

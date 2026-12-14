@@ -3,6 +3,7 @@
  * inbox office request item. No database, no Prisma, safe for client components.
  */
 import type { AdminInboxItem } from "../admin-inbox";
+import { UNASSIGNED_LOCATION_NAME } from "./office-points";
 import {
   MAX_POINTS_PER_DAY,
   validateAdminNote,
@@ -26,7 +27,18 @@ export function parsePointsInput(text: string): Validation<number> {
   return validatePointsPerDay(Number(trimmed));
 }
 
-export type AdminOfficeRow = { id: string; name: string; locationId: string; active: boolean };
+export type AdminOfficeRow = {
+  id: string;
+  name: string;
+  locationId: string;
+  active: boolean;
+  /** Managed by the Office Presence sync: name, points and active are read-only. */
+  synced?: boolean;
+  /** Effective points per day (own value, else the location's). */
+  pointsPerDay?: number;
+  radiusMeters?: number | null;
+  addressLabel?: string | null;
+};
 export type AdminLocationRow = {
   id: string;
   name: string;
@@ -34,6 +46,40 @@ export type AdminLocationRow = {
   active: boolean;
   offices: AdminOfficeRow[];
 };
+
+/**
+ * Active synced offices that still sit in the "Unassigned" holding location. An admin picks
+ * their city once, and the sync never changes it afterwards.
+ */
+export function officesNeedingCity(
+  locations: readonly AdminLocationRow[],
+): Array<{ office: AdminOfficeRow; addressLabel: string | null }> {
+  const result: Array<{ office: AdminOfficeRow; addressLabel: string | null }> = [];
+  for (const location of locations) {
+    if (location.name.trim().toLowerCase() !== UNASSIGNED_LOCATION_NAME.toLowerCase()) continue;
+    for (const office of location.offices) {
+      if (office.synced && office.active) {
+        result.push({ office, addressLabel: office.addressLabel ?? null });
+      }
+    }
+  }
+  return result.sort((a, b) => a.office.name.localeCompare(b.office.name));
+}
+
+/** True when the office's name, points and active state come from Office Presence. */
+export function isOfficeReadOnly(office: Pick<AdminOfficeRow, "synced">): boolean {
+  return office.synced === true;
+}
+
+/** Short detail line for a synced office, e.g. "3 points per day, radius 150 m". */
+export function describeSyncedOffice(office: AdminOfficeRow): string {
+  const parts: string[] = [];
+  if (office.pointsPerDay !== undefined) {
+    parts.push(`${office.pointsPerDay} ${office.pointsPerDay === 1 ? "point" : "points"} per day`);
+  }
+  if (office.radiusMeters) parts.push(`radius ${office.radiusMeters} m`);
+  return parts.join(", ");
+}
 
 /** "2 active of 3 offices" style count for the location header. */
 export function describeOfficeCounts(offices: readonly { active: boolean }[]): string {

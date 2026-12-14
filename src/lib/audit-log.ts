@@ -89,7 +89,8 @@ export type AuditAction =
   | "office_request_reject"
   | "base_office_change"
   | "planner_pilot_add"
-  | "planner_pilot_remove";
+  | "planner_pilot_remove"
+  | "offices_sync";
 
 export async function logAuditEvent(params: {
   actorId: string;

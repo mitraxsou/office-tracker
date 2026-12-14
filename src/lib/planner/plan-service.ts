@@ -19,6 +19,7 @@ import {
   type ValidPlanEntry,
 } from "./plan-validation";
 import type { ServiceResult } from "./office-service";
+import { effectivePointsPerDay } from "./office-points";
 
 export type PlanEntryRow = {
   id: string;
@@ -55,6 +56,7 @@ const planSelect = {
   office: {
     select: {
       name: true,
+      pointsPerDay: true,
       location: { select: { id: true, name: true, pointsPerDay: true } },
     },
   },
@@ -69,7 +71,11 @@ type PlanDbRow = {
   endTime: string | null;
   note: string | null;
   skip: boolean;
-  office: { name: string; location: { id: string; name: string; pointsPerDay: number } };
+  office: {
+    name: string;
+    pointsPerDay: number | null;
+    location: { id: string; name: string; pointsPerDay: number };
+  };
 };
 
 function toPlanEntryRow(row: PlanDbRow): PlanEntryRow {
@@ -80,7 +86,7 @@ function toPlanEntryRow(row: PlanDbRow): PlanEntryRow {
     officeName: row.office.name,
     locationId: row.office.location.id,
     locationName: row.office.location.name,
-    pointsPerDay: row.office.location.pointsPerDay,
+    pointsPerDay: effectivePointsPerDay(row.office),
     slot: row.slot,
     startTime: row.startTime,
     endTime: row.endTime,

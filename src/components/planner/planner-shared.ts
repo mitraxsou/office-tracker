@@ -24,7 +24,7 @@ export function buildOfficeLookup(groups: readonly OfficeLocationGroup[]): Offic
         name: office.name,
         locationId: group.id,
         locationName: group.name,
-        pointsPerDay: group.pointsPerDay,
+        pointsPerDay: office.pointsPerDay ?? group.pointsPerDay,
       };
     }
   }

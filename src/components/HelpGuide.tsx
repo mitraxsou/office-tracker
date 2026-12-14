@@ -301,7 +301,8 @@ export function HelpGuide({ isLoggedIn, isAdmin, plannerEnabled = false }: HelpG
               <li>
                 Admins set a points value per day for each location. For example, a day at a Pune office is worth{" "}
                 <strong>4 points</strong>, so 2 days reach the target. A day at a Kolkata office is worth{" "}
-                <strong>1 point</strong>, so you need 8 days.
+                <strong>1 point</strong>, so you need 8 days. An office can have its own value, which then
+                replaces its location&apos;s value.
               </li>
               <li>A day earns points once. If you visit two offices in one day, the higher value counts.</li>
               <li>

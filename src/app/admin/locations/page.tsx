@@ -7,6 +7,7 @@ import { listPilotUsers } from "@/lib/planner/pilot-service";
 import { AppNav } from "@/components/AppNav";
 import { AdminSubNav } from "@/components/AdminSubNav";
 import { AdminLocationsManager } from "@/components/AdminLocationsManager";
+import { AdminOfficePresenceSync } from "@/components/AdminOfficePresenceSync";
 import { AdminOfficeRequests } from "@/components/AdminOfficeRequests";
 import { AdminPlannerPilotUsers } from "@/components/AdminPlannerPilotUsers";
 
@@ -35,6 +36,7 @@ export default async function AdminLocationsPage() {
           </p>
         </header>
         <AdminSubNav active="locations" />
+        <AdminOfficePresenceSync locations={locations} />
         <AdminLocationsManager locations={locations} />
         <AdminOfficeRequests
           locations={locations

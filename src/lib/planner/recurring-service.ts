@@ -16,6 +16,7 @@ import {
   type ResolvedDayPlan,
 } from "./resolve-plan";
 import type { ServiceResult } from "./office-service";
+import { effectivePointsPerDay } from "./office-points";
 
 export type RecurringRule = {
   id: string;
@@ -41,7 +42,11 @@ const ruleSelect = {
   startTime: true,
   endTime: true,
   office: {
-    select: { name: true, location: { select: { name: true, pointsPerDay: true } } },
+    select: {
+      name: true,
+      pointsPerDay: true,
+      location: { select: { name: true, pointsPerDay: true } },
+    },
   },
 } as const;
 
@@ -52,7 +57,7 @@ type RuleDbRow = {
   slot: string;
   startTime: string | null;
   endTime: string | null;
-  office: { name: string; location: { name: string; pointsPerDay: number } };
+  office: { name: string; pointsPerDay: number | null; location: { name: string; pointsPerDay: number } };
 };
 
 function toRule(row: RuleDbRow): RecurringRule {
@@ -62,7 +67,7 @@ function toRule(row: RuleDbRow): RecurringRule {
     officeId: row.officeId,
     officeName: row.office.name,
     locationName: row.office.location.name,
-    pointsPerDay: row.office.location.pointsPerDay,
+    pointsPerDay: effectivePointsPerDay(row.office),
     slot: row.slot,
     startTime: row.startTime,
     endTime: row.endTime,

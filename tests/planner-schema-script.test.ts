@@ -92,8 +92,35 @@ describe("apply-planner-schema statements", () => {
     }
   });
 
-  it("adds only the three AppConfig columns", () => {
-    const alters = statements.filter((s) => s.startsWith("ALTER TABLE"));
+  it("adds the eight nullable Office sync columns idempotently, before the unique index", () => {
+    const officeAlters = statements.filter((s) => s.startsWith('ALTER TABLE "Office"'));
+    expect(officeAlters).toEqual([
+      'ALTER TABLE "Office" ADD COLUMN IF NOT EXISTS "externalSource" TEXT',
+      'ALTER TABLE "Office" ADD COLUMN IF NOT EXISTS "externalId" TEXT',
+      'ALTER TABLE "Office" ADD COLUMN IF NOT EXISTS "pointsPerDay" INTEGER',
+      'ALTER TABLE "Office" ADD COLUMN IF NOT EXISTS "latitude" DOUBLE PRECISION',
+      'ALTER TABLE "Office" ADD COLUMN IF NOT EXISTS "longitude" DOUBLE PRECISION',
+      'ALTER TABLE "Office" ADD COLUMN IF NOT EXISTS "radiusMeters" INTEGER',
+      'ALTER TABLE "Office" ADD COLUMN IF NOT EXISTS "addressLabel" TEXT',
+      'ALTER TABLE "Office" ADD COLUMN IF NOT EXISTS "syncedAt" TIMESTAMP(3)',
+    ]);
+    const uniqueAt = statements.findIndex((s) =>
+      s.startsWith('CREATE UNIQUE INDEX IF NOT EXISTS "Office_externalSource_externalId_key"'),
+    );
+    expect(uniqueAt).toBeGreaterThan(-1);
+    for (const sql of officeAlters) {
+      expect(statements.indexOf(sql)).toBeLessThan(uniqueAt);
+      expect(sql).not.toMatch(/NOT NULL|DEFAULT/);
+    }
+    const block = modelBlock("Office");
+    for (const field of ["externalSource", "externalId", "pointsPerDay", "latitude", "longitude", "radiusMeters", "addressLabel", "syncedAt"]) {
+      expect(block).toMatch(new RegExp(`\\n\\s+${field}\\s+\\w+\\?`));
+    }
+    expect(block).toContain("@@unique([externalSource, externalId])");
+  });
+
+  it("adds only the three AppConfig columns to AppConfig", () => {
+    const alters = statements.filter((s) => s.startsWith('ALTER TABLE "AppConfig"'));
     expect(alters).toEqual([
       'ALTER TABLE "AppConfig" ADD COLUMN IF NOT EXISTS "monthlyPointsTarget" INTEGER NOT NULL DEFAULT 8',
       `ALTER TABLE "AppConfig" ADD COLUMN IF NOT EXISTS "pointsStartMonthKey" TEXT NOT NULL DEFAULT ''`,

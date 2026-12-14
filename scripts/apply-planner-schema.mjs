@@ -5,7 +5,8 @@
  * ALTER TABLE ... ADD COLUMN IF NOT EXISTS (new AppConfig columns), and
  * idempotent foreign keys (DO block that checks pg_constraint first).
  * It never runs prisma db push, never drops or rewrites anything, and never
- * touches existing tables beyond adding the three new AppConfig columns.
+ * touches existing tables beyond adding the three new AppConfig columns and the
+ * nullable Office Presence sync columns on Office.
  *
  * Object names match what Prisma generates, so a later `prisma db push` sees
  * no drift: table = model name, index = Table_col1_col2_idx, unique index =
@@ -27,6 +28,18 @@ const TS = "TIMESTAMP(3)";
 const ID = '"id" TEXT NOT NULL';
 const CREATED = `"createdAt" ${TS} NOT NULL DEFAULT CURRENT_TIMESTAMP`;
 const UPDATED = `"updatedAt" ${TS} NOT NULL`;
+
+/** Nullable Office Presence sync columns on Office (also added with ALTER for existing databases). */
+const OFFICE_SYNC_COLUMNS = [
+  '"externalSource" TEXT',
+  '"externalId" TEXT',
+  '"pointsPerDay" INTEGER',
+  '"latitude" DOUBLE PRECISION',
+  '"longitude" DOUBLE PRECISION',
+  '"radiusMeters" INTEGER',
+  '"addressLabel" TEXT',
+  `"syncedAt" ${TS}`,
+];
 
 /**
  * Table definitions. `columns` excludes the primary key constraint (added
@@ -55,8 +68,11 @@ const TABLES = [
       '"active" BOOLEAN NOT NULL DEFAULT true',
       CREATED,
       UPDATED,
+      ...OFFICE_SYNC_COLUMNS,
     ],
-    unique: [],
+    // Plain unique index: Postgres treats NULLs as distinct, so manual offices (both NULL)
+    // never collide.
+    unique: [["externalSource", "externalId"]],
     indexes: [["locationId"]],
   },
   {
@@ -284,6 +300,11 @@ function addForeignKey([table, column, refTable, onDelete]) {
 export function buildPlannerSchemaStatements() {
   const statements = [];
   for (const table of TABLES) statements.push(createTable(table));
+  // Office may already exist from an earlier planner schema run, so add the sync columns
+  // before the unique index that uses them.
+  for (const col of OFFICE_SYNC_COLUMNS) {
+    statements.push(`ALTER TABLE "Office" ADD COLUMN IF NOT EXISTS ${col}`);
+  }
   for (const table of TABLES) {
     for (const cols of table.unique) statements.push(createUniqueIndex(table.name, cols));
     for (const cols of table.indexes) statements.push(createIndex(table.name, cols));
@@ -300,6 +321,7 @@ const ALLOWED_STATEMENT_PATTERNS = [
   /^CREATE INDEX IF NOT EXISTS "[A-Za-z_]+" ON "[A-Za-z]+"\(/,
   /^CREATE UNIQUE INDEX IF NOT EXISTS "[A-Za-z_]+" ON "[A-Za-z]+"\(/,
   /^ALTER TABLE "AppConfig" ADD COLUMN IF NOT EXISTS "(monthlyPointsTarget|pointsStartMonthKey|plannerReleasedToAll)" /,
+  /^ALTER TABLE "Office" ADD COLUMN IF NOT EXISTS "(externalSource|externalId|pointsPerDay|latitude|longitude|radiusMeters|addressLabel|syncedAt)" [A-Z0-9 ()]+$/,
   /^DO \$\$ BEGIN\n {2}IF NOT EXISTS \(SELECT 1 FROM pg_constraint WHERE conname = '[A-Za-z_]+_fkey'\) THEN\n {4}ALTER TABLE "[A-Za-z]+" ADD CONSTRAINT "[A-Za-z_]+_fkey" FOREIGN KEY /,
 ];
 

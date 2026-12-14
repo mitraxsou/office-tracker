@@ -4,6 +4,7 @@
  */
 import { dayKeyInTimezone } from "../timezone-dates";
 import { resolveDayOffice, type BaseOfficeEntry } from "../compliance-points";
+import { effectivePointsPerDay, type OfficeWithPoints } from "./office-points";
 
 export type { BaseOfficeEntry };
 
@@ -19,7 +20,7 @@ export type BaseOfficeRowLike = {
   officeId: string;
   effectiveFrom: string;
   createdAt?: Date | string | null;
-  office: { location: { pointsPerDay: number } };
+  office: OfficeWithPoints;
 };
 
 /** Order by effectiveFrom, then createdAt, so the later row wins on a tie. */
@@ -33,7 +34,7 @@ export function toBaseOfficeHistory(rows: readonly BaseOfficeRowLike[]): BaseOff
     })
     .map((row) => ({
       officeId: row.officeId,
-      pointsPerDay: row.office.location.pointsPerDay,
+      pointsPerDay: effectivePointsPerDay(row.office),
       effectiveFrom: row.effectiveFrom,
     }));
 }

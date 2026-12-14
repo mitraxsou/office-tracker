@@ -12,6 +12,7 @@ import {
   validatePointsPerDay,
   type OfficeLocationGroup,
 } from "./office-validation";
+import { effectivePointsPerDay, isSyncedOffice, officeEditBlockedReason } from "./office-points";
 
 export type ServiceResult<T> =
   | ({ ok: true } & T)
@@ -39,7 +40,19 @@ export type OfficeRow = {
   active: boolean;
 };
 
-export type AdminLocation = LocationRow & { offices: OfficeRow[] };
+/** Admin view of an office, including the Office Presence sync fields. */
+export type AdminOfficeRow = OfficeRow & {
+  /** True for an office managed by the Office Presence sync (name, points and active are read-only). */
+  synced: boolean;
+  /** The office's own points, or null when it uses its location's points. */
+  ownPointsPerDay: number | null;
+  /** Points an office earns per day: own value, else the location's. */
+  pointsPerDay: number;
+  radiusMeters: number | null;
+  addressLabel: string | null;
+};
+
+export type AdminLocation = LocationRow & { offices: AdminOfficeRow[] };
 
 export async function listActiveLocations(): Promise<LocationRow[]> {
   return prisma.location.findMany({
@@ -73,11 +86,18 @@ export async function listActiveLocationGroups(): Promise<OfficeLocationGroup[]>
       offices: {
         where: { active: true },
         orderBy: { name: "asc" },
-        select: { id: true, name: true },
+        select: { id: true, name: true, pointsPerDay: true },
       },
     },
   });
-  return locations;
+  return locations.map((location) => ({
+    ...location,
+    offices: location.offices.map((office) => ({
+      id: office.id,
+      name: office.name,
+      pointsPerDay: effectivePointsPerDay({ pointsPerDay: office.pointsPerDay, location }),
+    })),
+  }));
 }
 
 export async function hasActiveOffices(): Promise<boolean> {
@@ -89,7 +109,7 @@ export async function hasActiveOffices(): Promise<boolean> {
 
 /** Admin view: every location and office, including inactive ones. */
 export async function listAllLocationsForAdmin(): Promise<AdminLocation[]> {
-  return prisma.location.findMany({
+  const locations = await prisma.location.findMany({
     orderBy: { name: "asc" },
     select: {
       id: true,
@@ -98,10 +118,37 @@ export async function listAllLocationsForAdmin(): Promise<AdminLocation[]> {
       active: true,
       offices: {
         orderBy: { name: "asc" },
-        select: { id: true, name: true, locationId: true, active: true },
+        select: {
+          id: true,
+          name: true,
+          locationId: true,
+          active: true,
+          externalSource: true,
+          externalId: true,
+          pointsPerDay: true,
+          radiusMeters: true,
+          addressLabel: true,
+        },
       },
     },
   });
+  return locations.map((location) => ({
+    id: location.id,
+    name: location.name,
+    pointsPerDay: location.pointsPerDay,
+    active: location.active,
+    offices: location.offices.map((office) => ({
+      id: office.id,
+      name: office.name,
+      locationId: office.locationId,
+      active: office.active,
+      synced: isSyncedOffice(office),
+      ownPointsPerDay: office.pointsPerDay,
+      pointsPerDay: effectivePointsPerDay({ pointsPerDay: office.pointsPerDay, location }),
+      radiusMeters: office.radiusMeters,
+      addressLabel: office.addressLabel,
+    })),
+  }));
 }
 
 export async function getActiveOffice(officeId: string) {
@@ -111,6 +158,7 @@ export async function getActiveOffice(officeId: string) {
       id: true,
       name: true,
       locationId: true,
+      pointsPerDay: true,
       location: { select: { id: true, name: true, pointsPerDay: true } },
     },
   });
@@ -266,9 +314,14 @@ export async function updateOffice(params: {
   name?: unknown;
   locationId?: unknown;
   active?: unknown;
+  pointsPerDay?: unknown;
 }): Promise<ServiceResult<{ office: OfficeRow }>> {
   const existing = await prisma.office.findUnique({ where: { id: params.officeId } });
   if (!existing) return fail("Office not found", 404);
+
+  // Synced offices: name, points and active belong to Office Presence. The city can be changed.
+  const blocked = officeEditBlockedReason(existing, params);
+  if (blocked) return fail(blocked, 400);
 
   const data: Prisma.OfficeUncheckedUpdateInput = {};
   const changes: Record<string, unknown> = {};
@@ -347,6 +400,12 @@ export async function deactivateOffice(params: {
 }): Promise<ServiceResult<{ deleted: boolean; office: OfficeRow | null }>> {
   const existing = await prisma.office.findUnique({ where: { id: params.officeId } });
   if (!existing) return fail("Office not found", 404);
+
+  // A synced office would be re-created or reactivated by the next sync, so it is managed in
+  // Office Presence instead.
+  if (isSyncedOffice(existing)) {
+    return fail("A synced office is activated or deactivated in Office Presence", 400);
+  }
 
   if (params.hardDeleteIfUnused && !(await officeHasHistory(existing.id))) {
     await prisma.office.delete({ where: { id: existing.id } });

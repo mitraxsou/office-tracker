@@ -12,6 +12,11 @@ import {
 } from "./compliance-points";
 import { dayCountsAsVisited } from "./monthly-progress";
 import { getBaseOfficeHistory, getBaseOfficeHistoryForUsers } from "./planner/base-office-service";
+import {
+  effectivePointsPerDay,
+  OFFICE_POINTS_SELECT,
+  type OfficeWithPoints,
+} from "./planner/office-points";
 
 export type PointsExportRange = { fromKey: string; toKey: string };
 
@@ -56,14 +61,14 @@ function groupTags(
     userId: string;
     dayKey: string;
     officeId: string;
-    office: { location: { pointsPerDay: number } };
+    office: OfficeWithPoints;
   }>,
 ): Map<string, Record<string, OfficePointsRef[]>> {
   const byUser = new Map<string, Record<string, OfficePointsRef[]>>();
   for (const tag of tags) {
     const days = byUser.get(tag.userId) ?? {};
     const list = days[tag.dayKey] ?? [];
-    list.push({ officeId: tag.officeId, pointsPerDay: tag.office.location.pointsPerDay });
+    list.push({ officeId: tag.officeId, pointsPerDay: effectivePointsPerDay(tag.office) });
     days[tag.dayKey] = list;
     byUser.set(tag.userId, days);
   }
@@ -74,7 +79,7 @@ const tagSelect = {
   userId: true,
   dayKey: true,
   officeId: true,
-  office: { select: { location: { select: { pointsPerDay: true } } } },
+  office: { select: OFFICE_POINTS_SELECT },
 } as const;
 
 /** Load base office history and day tags for one user over an export range. */

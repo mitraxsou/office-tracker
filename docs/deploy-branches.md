@@ -211,6 +211,10 @@ Dev project vars are on **Production** scope of `office-tracker-dev` (that proje
 | `PLANNER_ENABLED` | `true` | Shows the planner UI and API on dev. Leave unset on prod until release |
 | `PLANNER_SCHEMA_ON_DEPLOY` | `true` | Runs the additive, idempotent schema script only |
 | `VERCEL_AUTOMATION_BYPASS_SECRET` | Not needed | Only used on Enterprise |
+| `OFFICE_PRESENCE_URL` | `https://office-presence-psi.vercel.app` (this is also the default when unset) | Office Presence base URL for the daily office sync. The fetch URL comes only from this variable |
+| `OFFICE_PRESENCE_EXPORT_SECRET` | Office Presence's `CRON_SECRET` | Bearer token for `GET /api/cron/offices-export`. Unset means the sync reports "not configured" and makes no request |
+
+`OFFICE_PRESENCE_EXPORT_SECRET` is the value of Office Presence's `CRON_SECRET`. Set it in the Vercel dashboard (the CLI cannot read encrypted values), never in chat or a commit. The office sync runs inside the daily `agent-alerts` job, so on dev the scheduled run stays blocked by `DISABLE_CRON_JOBS`. The admin Preview and Sync now buttons on `/admin/locations` call the sync directly and still work on dev. Dev shares the prod database, so Sync now on dev writes real office rows. Take a Neon snapshot branch before the first real sync.
 
 Vercel hides secret values after they are set. Copy them with `vercel env pull` (the `env:pull:prod` script) or re-enter them in the dashboard. Keep the pulled file gitignored.
 

@@ -14,7 +14,7 @@ export const CRON_JOBS = [
     scheduleUtc: "Daily at 10:00 UTC",
     scheduleIst: "Daily at 15:30 IST",
     purpose:
-      "Teams backup for hours_started and hours_met only. Primary delivery is from agent heartbeats. Vercel Hobby allows one run per day. Schedule-based reminders are not evaluated on this cron. Also sends the planner evening digest (see Plan digest) after the alerts run.",
+      "Teams backup for hours_started and hours_met only. Primary delivery is from agent heartbeats. Vercel Hobby allows one run per day. Schedule-based reminders are not evaluated on this cron. Also syncs offices from Office Presence (see Offices sync) and then sends the planner evening digest (see Plan digest) after the alerts run.",
     expectedIntervalMs: 24 * 60 * 60 * 1000,
     healthyWithinMs: 2 * 24 * 60 * 60 * 1000,
   },
@@ -42,6 +42,19 @@ export const CRON_JOBS = [
     expectedIntervalMs: 24 * 60 * 60 * 1000,
     healthyWithinMs: 2 * 24 * 60 * 60 * 1000,
   },
+  {
+    name: "offices-sync",
+    label: "Offices sync",
+    path: "/api/cron/offices-sync",
+    schedule: "Runs inside agent-alerts",
+    scheduleUtc: "Daily at 10:00 UTC (with agent-alerts)",
+    scheduleIst: "Daily at 15:30 IST (with agent-alerts)",
+    runsWithin: "agent-alerts",
+    purpose:
+      "Pulls office name, position, radius and points per office from Office Presence into Locations and Offices. Runs first inside agent-alerts, before the digest. It never deletes offices. Admins can also use Preview and Sync now on the Locations page.",
+    expectedIntervalMs: 24 * 60 * 60 * 1000,
+    healthyWithinMs: 2 * 24 * 60 * 60 * 1000,
+  },
 ] as const;
 
 export type CronJobName = (typeof CRON_JOBS)[number]["name"];
@@ -56,6 +69,16 @@ export function isCronJobName(value: string): value is CronJobName {
 async function runJobLogic(jobName: CronJobName): Promise<CronResult> {
   if (jobName === "agent-alerts") {
     const alerts = await dispatchPendingAlerts();
+    // Office Presence office sync runs first (before the digest so new points apply). A sync
+    // failure must never fail agent-alerts or block the digest. Imported lazily.
+    let officesPart: CronResult;
+    try {
+      const { runOfficesSyncScheduled } = await import("./planner/offices-sync");
+      officesPart = { officesSync: await runOfficesSyncScheduled() };
+    } catch (error) {
+      console.error("[cron] offices sync failed inside agent-alerts", error);
+      officesPart = { officesSyncError: errorMessage(error).slice(0, 200) };
+    }
     // The planner digest rides on this daily job (Hobby allows only two crons). A digest failure
     // must never fail agent-alerts. Imported lazily so planner code loads only for this step.
     try {
@@ -63,6 +86,7 @@ async function runJobLogic(jobName: CronJobName): Promise<CronResult> {
       const digest = await runPlanDigest();
       return {
         ...alerts,
+        ...officesPart,
         planDigest: {
           skipped: digest.skipped ?? false,
           reason: digest.reason,
@@ -75,7 +99,7 @@ async function runJobLogic(jobName: CronJobName): Promise<CronResult> {
       };
     } catch (error) {
       console.error("[cron] plan digest failed inside agent-alerts", error);
-      return { ...alerts, planDigestError: errorMessage(error).slice(0, 200) };
+      return { ...alerts, ...officesPart, planDigestError: errorMessage(error).slice(0, 200) };
     }
   }
 
@@ -102,6 +126,12 @@ async function runJobLogic(jobName: CronJobName): Promise<CronResult> {
     // Imported lazily so the planner stack loads only when this job runs.
     const { runPlanDigest } = await import("./planner/digest-service");
     return runPlanDigest();
+  }
+
+  if (jobName === "offices-sync") {
+    // Imported lazily so the planner stack loads only when this job runs.
+    const { runOfficesSyncScheduled } = await import("./planner/offices-sync");
+    return runOfficesSyncScheduled();
   }
 
   throw new Error(`Unknown cron job: ${jobName}`);

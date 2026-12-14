@@ -31,6 +31,7 @@ import {
 } from "./monthly-progress";
 import { daysInMonth, parseMonthKey } from "./month-range";
 import { getBaseOfficeHistory } from "./planner/base-office-service";
+import { effectivePointsPerDay, OFFICE_POINTS_SELECT } from "./planner/office-points";
 
 /** Scoring settings from AppConfig that decide, per month, days or points. */
 export type PointsScoringConfig = {
@@ -67,13 +68,13 @@ export async function loadDayOfficesForMonth(
     select: {
       dayKey: true,
       officeId: true,
-      office: { select: { location: { select: { pointsPerDay: true } } } },
+      office: { select: OFFICE_POINTS_SELECT },
     },
   });
   const result: Record<string, OfficePointsRef[]> = {};
   for (const tag of tags) {
     const list = result[tag.dayKey] ?? [];
-    list.push({ officeId: tag.officeId, pointsPerDay: tag.office.location.pointsPerDay });
+    list.push({ officeId: tag.officeId, pointsPerDay: effectivePointsPerDay(tag.office) });
     result[tag.dayKey] = list;
   }
   return result;

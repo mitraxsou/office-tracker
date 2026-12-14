@@ -7,6 +7,7 @@ import { DEFAULT_TIMEZONE } from "../constants";
 import { dayCountsAsVisited } from "../monthly-progress";
 import { dayKeyInTimezone } from "../timezone-dates";
 import { getActiveOffice, type ServiceResult } from "./office-service";
+import { effectivePointsPerDay } from "./office-points";
 
 export type TodayPresence = {
   inOfficeNow: boolean;
@@ -63,7 +64,13 @@ export async function getTodayOfficeTag(
     select: {
       dayKey: true,
       officeId: true,
-      office: { select: { name: true, location: { select: { name: true, pointsPerDay: true } } } },
+      office: {
+        select: {
+          name: true,
+          pointsPerDay: true,
+          location: { select: { name: true, pointsPerDay: true } },
+        },
+      },
     },
   });
   if (!row) return null;
@@ -72,7 +79,7 @@ export async function getTodayOfficeTag(
     officeId: row.officeId,
     officeName: row.office.name,
     locationName: row.office.location.name,
-    pointsPerDay: row.office.location.pointsPerDay,
+    pointsPerDay: effectivePointsPerDay(row.office),
   };
 }
 
