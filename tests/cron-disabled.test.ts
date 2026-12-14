@@ -7,9 +7,13 @@ const mocks = vi.hoisted(() => ({
   purgeOldHeartbeats: vi.fn(),
   purgeOldRateLimitEvents: vi.fn(),
   runPlanDigest: vi.fn(),
+  runOfficesSyncScheduled: vi.fn(),
 }));
 
 vi.mock("@/lib/planner/digest-service", () => ({ runPlanDigest: mocks.runPlanDigest }));
+vi.mock("@/lib/planner/offices-sync", () => ({
+  runOfficesSyncScheduled: mocks.runOfficesSyncScheduled,
+}));
 vi.mock("@/lib/db", () => ({
   prisma: {
     cronJobRun: { create: mocks.cronJobRunCreate },
@@ -47,6 +51,7 @@ describe("runCronJob with DISABLE_CRON_JOBS", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.runOfficesSyncScheduled.mockResolvedValue({ status: "not_configured" });
   });
 
   afterEach(() => {
@@ -94,6 +99,7 @@ describe("runCronJob with DISABLE_CRON_JOBS", () => {
     expect(result).toEqual({
       ok: true,
       sent: 0,
+      officesSync: { status: "not_configured" },
       planDigest: {
         skipped: false,
         reason: undefined,
@@ -130,5 +136,89 @@ describe("runCronJob with DISABLE_CRON_JOBS", () => {
     process.env.DISABLE_CRON_JOBS = "true";
     await runCronJob("agent-alerts", "schedule");
     expect(mocks.runPlanDigest).not.toHaveBeenCalled();
+  });
+
+  it("skips the offices sync when cron jobs are disabled, for schedule and manual runs", async () => {
+    process.env.DISABLE_CRON_JOBS = "true";
+    await runCronJob("agent-alerts", "schedule");
+    await runCronJob("agent-alerts", "manual");
+    await runCronJob("offices-sync", "manual");
+    expect(mocks.runOfficesSyncScheduled).not.toHaveBeenCalled();
+  });
+
+  it("runs the offices sync first inside agent-alerts, before the digest", async () => {
+    delete process.env.DISABLE_CRON_JOBS;
+    const order: string[] = [];
+    mocks.dispatchPendingAlerts.mockImplementation(async () => {
+      order.push("alerts");
+      return { ok: true, sent: 0 };
+    });
+    mocks.runOfficesSyncScheduled.mockImplementation(async () => {
+      order.push("officesSync");
+      return { status: "applied", counts: { create: 1 } };
+    });
+    mocks.runPlanDigest.mockImplementation(async () => {
+      order.push("digest");
+      return { ok: true, recipients: 0, digests: 0, inApp: 0, teams: 0, errors: 0 };
+    });
+    mocks.cronJobRunCreate.mockResolvedValue({});
+
+    const result = await runCronJob("agent-alerts", "schedule");
+
+    expect(order).toEqual(["alerts", "officesSync", "digest"]);
+    expect(result.officesSync).toEqual({ status: "applied", counts: { create: 1 } });
+    expect(result.officesSyncError).toBeUndefined();
+  });
+
+  it("does not fail agent-alerts or block the digest when the offices sync throws", async () => {
+    delete process.env.DISABLE_CRON_JOBS;
+    mocks.dispatchPendingAlerts.mockResolvedValue({ ok: true, sent: 1 });
+    mocks.cronJobRunCreate.mockResolvedValue({});
+    mocks.runOfficesSyncScheduled.mockRejectedValue(new Error("y".repeat(300)));
+    mocks.runPlanDigest.mockResolvedValue({
+      ok: true,
+      recipients: 1,
+      digests: 1,
+      inApp: 1,
+      teams: 0,
+      errors: 0,
+    });
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const result = await runCronJob("agent-alerts", "schedule");
+    spy.mockRestore();
+
+    expect(result.ok).toBe(true);
+    expect(result.officesSync).toBeUndefined();
+    expect(result.officesSyncError).toBe("y".repeat(200));
+    expect(result.planDigest).toBeDefined();
+    expect(mocks.runPlanDigest).toHaveBeenCalledTimes(1);
+    expect(mocks.cronJobRunCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: "ok" }) }),
+    );
+  });
+
+  it("keeps officesSyncError when the digest also fails", async () => {
+    delete process.env.DISABLE_CRON_JOBS;
+    mocks.dispatchPendingAlerts.mockResolvedValue({ ok: true, sent: 0 });
+    mocks.cronJobRunCreate.mockResolvedValue({});
+    mocks.runOfficesSyncScheduled.mockRejectedValue(new Error("sync down"));
+    mocks.runPlanDigest.mockRejectedValue(new Error("digest down"));
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const result = await runCronJob("agent-alerts", "schedule");
+    spy.mockRestore();
+
+    expect(result.officesSyncError).toBe("sync down");
+    expect(result.planDigestError).toBe("digest down");
+  });
+
+  it("the standalone offices-sync entry runs the sync when enabled", async () => {
+    delete process.env.DISABLE_CRON_JOBS;
+    mocks.cronJobRunCreate.mockResolvedValue({});
+    mocks.runOfficesSyncScheduled.mockResolvedValue({ status: "applied" });
+    const result = await runCronJob("offices-sync", "manual");
+    expect(result).toEqual({ status: "applied" });
+    expect(mocks.runOfficesSyncScheduled).toHaveBeenCalledTimes(1);
   });
 });
