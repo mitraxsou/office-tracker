@@ -34,8 +34,13 @@ const HEALTH_LABELS: Record<CronJob["health"], string> = {
 
 function formatRunTime(value: string) {
   return new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
+    // dateStyle/timeStyle cannot be combined with timeZoneName (throws RangeError and
+    // crashes the page), so use explicit fields.
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
     timeZoneName: "short",
   }).format(new Date(value));
 }
