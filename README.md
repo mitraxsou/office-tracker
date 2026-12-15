@@ -14,14 +14,37 @@ The Windows agent is branded **PwC Office Pulse**.
 
 **Repositories:** https://github.com/mitraxsou/office-tracker
 
+Hosting is **Vercel Hobby** (team `soumitra-pwc`) with **Neon Postgres**. The Enterprise CDTR projects are sunset and are not deployed to.
+
 | Environment | URL | Branch | Vercel project |
 |---|---|---|---|
 | **Development** | https://office-tracker-dev.vercel.app | `dev` | `office-tracker-dev` |
 | **Production** | https://office-tracker-theta.vercel.app | `production` | `office-tracker` |
 
-Release workflow: PR to `dev` (auto-deploy dev) → PR `dev` → `production` (auto-deploy prod). See [docs/deploy-branches.md](docs/deploy-branches.md).
+Release workflow: work on a feature branch (recently `planner-dev`), then merge it into `production` for release. A push to `dev` or `production` auto-deploys the matching Hobby project. See [docs/deploy-branches.md](docs/deploy-branches.md).
 
 **Legal (in app):** `/terms` · `/privacy` · `/help`
+
+---
+
+## Architecture
+
+```
+Windows agent (canary or fleet-stable)
+   |  POST /api/agent/sync   (legacy: /api/heartbeat)
+   v
+Next.js app on Vercel Hobby  <-- session cookie --  Web (Today, Reports, Plan, Admin)
+   |   ^
+   v   |  Vercel crons: agent-alerts (daily), purge-heartbeats (daily)
+Neon Postgres
+   ^
+   |-- offices sync <-- Office Presence offices export
+   |-- Power Automate: Teams alerts, OTP, planner digest
+```
+
+- **Crons** (`vercel.json`, `src/lib/cron-jobs.ts`): only two. `agent-alerts` runs daily at 10:00 UTC (15:30 IST): alert dispatch, then the Office Presence offices sync, then the planner evening digest. A failure in the sync or digest never fails `agent-alerts`. `purge-heartbeats` runs daily at 00:15 UTC. `DISABLE_CRON_JOBS=true` (set on dev) skips all runs.
+- **Analytics:** Vercel Web Analytics is enabled on the root layout.
+- **Agent rollout:** the agent version in the repo is the canary. Allowlisted users get it; everyone else stays on the fleet-stable version until an admin promotes the canary (Admin, Global settings).
 
 ---
 
@@ -31,11 +54,18 @@ Release workflow: PR to `dev` (auto-deploy dev) → PR `dev` → `production` (a
 |---|---|
 | **Sign-in** | OTP via Microsoft Teams (Power Automate); password fallback for admin-issued accounts; when OTP self-registration is off, `/request-account` lets people ask for access (admin approve/reject) |
 | **Terms** | First sign-in (or next sign-in for existing users) requires accepting Terms and Privacy |
-| **Dashboard** | Today hours, monthly progress, year compliance calendar, manual check-in/out |
-| **Agent** | Windows agent (2 min local pulses; immediate critical sync; hourly health; EOD tick upload); user-level install, no admin rights |
-| **Notifications** | Per-alert channel: in-app, Teams, or both; out-of-office and schedule prefs |
-| **Admin** | User/token management, org calendar, visit corrections, compliance exemptions, audit log |
-| **Integrations** | Power Automate webhook for OTP and Teams alerts ([docs/power-automate.md](docs/power-automate.md)) |
+| **Today** | Desk clock, hours toward target, monthly progress, year compliance calendar, manual check-in/out |
+| **Day view** | The Today month calendar is clickable. Visited days show a green circle. Click a day for its hours, visits, first check-in and last check-out, and agent uptime, and to request a correction (Mark day visited, Add missed time, Something else). Requests need admin approval. Current month only; older days via Reports |
+| **Presence rules** | Any office presence on a day counts toward the monthly office days. The 5h daily target only drives hours met, hours remaining, and alerts. Overnight visits split at local midnight and count both days. VPN never counts |
+| **Agent** | Windows agent (2 min local pulses on disk; immediate sync on office enter/exit, Wi-Fi change, sleep/wake, target met; hourly health ping; tick upload on day rollover); user-level install, no admin rights |
+| **Canary rollout** | Allowlist of canary users (Admin multi-select), a fleet-stable pin, an independent watchdog task, and a paginated Agent status report of every laptop |
+| **Notifications** | Per-alert channel: in-app, Teams, or both; in-app alerts show in the header bell; out-of-office and schedule prefs |
+| **Office planner** | `/plan`: plan offices and times, follow colleagues and locations, Who is coming, evening digest (Friday covers Monday), arrival alerts, privacy toggles. Behind `PLANNER_ENABLED` (on in prod) |
+| **Points** | Optional points-based monthly target from a start month the admin picks. Points per day are set per location, and per office for offices synced from Office Presence |
+| **Office Presence sync** | Daily import of office name, position, radius, and points from Office Presence into Locations and Offices. Never deletes an office. Preview and Sync now on `/admin/locations` |
+| **Admin** | User/token management, org calendar, visit corrections, manual visit and office requests, compliance exemptions, Locations and offices, agent rollout, audit log |
+| **Analytics** | Vercel Web Analytics |
+| **Integrations** | Power Automate webhook for OTP, Teams alerts, and the planner digest ([docs/power-automate.md](docs/power-automate.md)) |
 
 ---
 
@@ -135,7 +165,13 @@ If Vercel shows vars like `DATABASE_URL_POSTGRES_URL`, `DATABASE_URL_DATABASE_UR
 | `DEFAULT_OFFICE_SSIDS` | `OfficeConnect,ExternalConnect,pwcglb.com` |
 | `DEFAULT_HEARTBEAT_INTERVAL_MINUTES` | Optional seed default for new databases (`5`, range 2-60). Admin edits the stored value later. |
 | `POWER_AUTOMATE_WEBHOOK_URL` | Power Automate HTTP trigger URL. See [docs/power-automate.md](docs/power-automate.md) |
-| `POWER_AUTOMATE_WEBHOOK_SECRET` | `X-Office-Pulse-Token` header secret (required; survives AUTH_SECRET rotation) |
+| `POWER_AUTOMATE_WEBHOOK_SECRET` | `X-Office-Pulse-Token` header secret (required, env only; survives AUTH_SECRET rotation) |
+| `CRON_SECRET` | Bearer secret for the Vercel cron routes |
+| `PLANNER_ENABLED` | `true` turns on `/plan` and `/api/planner/*` (on in prod). Unset means the planner returns 404 |
+| `PLANNER_SCHEMA_ON_DEPLOY` | `true` runs the additive planner schema script during the build |
+| `OFFICE_PRESENCE_URL` | Optional. Office Presence base URL for the offices sync (default `https://office-presence-psi.vercel.app`) |
+| `OFFICE_PRESENCE_EXPORT_SECRET` | Office Presence's `CRON_SECRET`. Unset means the offices sync reports not configured |
+| `DISABLE_CRON_JOBS` | `true` on dev skips all cron runs, including admin Run now. Do not set on prod |
 
 6. Deploy
 
@@ -146,7 +182,7 @@ If Vercel shows vars like `DATABASE_URL_POSTGRES_URL`, `DATABASE_URL_DATABASE_UR
 1. Vercel project → **Settings** → **Environment Variables**
 2. Add **`RUN_DB_SETUP_ON_DEPLOY`** = **`true`** for **Production** only
 3. Confirm **`BREAKGLASS_EMAIL`** and **`BREAKGLASS_PASSWORD`** are already set (seed creates the admin user)
-4. **Deployments** → latest deployment → **⋯** → **Redeploy** (or push a commit to `main`)
+4. **Deployments** → latest deployment → **⋯** → **Redeploy** (or push a commit to the project's production branch: `production` for `office-tracker`, `dev` for `office-tracker-dev`)
 5. Watch build logs for `RUN_DB_SETUP_ON_DEPLOY=true - running prisma db push and seed`
 6. After a successful deploy, sign in at your production URL with breakglass credentials → `/admin`
 7. During **pilot testing**, it is safe to leave `RUN_DB_SETUP_ON_DEPLOY=true` for multiple deploys. Each build runs `prisma db push` (applies schema changes) and `seed` (ensures breakglass admin + default AppConfig). This does **not** wipe users, visits, heartbeats, or audit data unless a schema change is breaking (rare during pilot). Seed resets AppConfig defaults (hours target, SSIDs, registration toggle) on every run.
@@ -241,7 +277,9 @@ npm run build
 
 - **URL:** `/admin` (admin role required)
 - Summary cards, org calendar, 7-day charts, user table, activity log
-- Global settings: `/admin/settings`
+- Global settings: `/admin/settings` (targets, points, agent rollout, cron jobs)
+- Locations and offices: `/admin/locations` (points per location, office requests, planner pilot list, Office Presence sync)
+- Admin guide (SOPs): `/admin/guide`
 - Corrections inbox, compliance exemptions, custom notifications
 
 ---
@@ -253,9 +291,14 @@ npm run build
 | Install folder | `%LOCALAPPDATA%\OfficeTracker\` |
 | Scheduled task | `PwCOfficePulse` (hidden via VBS wrapper) |
 | Startup shortcut | `PwC Office Pulse.lnk` |
-| Current agent | `1.5.17` (`agent/version.txt`) |
+| Watchdog task | `PwCOfficePulseWatchdog` (separate recovery task, hourly and at logon) |
+| Current agent | `1.5.42` canary (`agent/version.txt`). Fleet-stable is pinned in Admin, Global settings (code default `1.5.24`) |
 
-**Sync shape (1.5.17+):** local pulse every ~2 minutes on disk only; immediate sync for office enter/exit, Wi-Fi changes, sleep/wake, and hours-target met; one compact `health_ping` per hour (keeps `lastSeen` / Healthy status); activity ticks + daily summary flush on true day rollover (not every local pulse). Working from home is fine - office hours only accrue on allowlisted office SSIDs.
+**Rollout:** the version in `agent/version.txt` is the canary. Only users on the canary allowlist (default: the soak owner) are told to run it. Everyone else is told to run the fleet-stable version, so merging a release to `production` does not update the fleet. An admin promotes the canary to everyone after soak. Admin, Users & tokens shows a paginated Agent status report for every laptop.
+
+**Sync shape:** local pulse every ~2 minutes on disk only; immediate sync (`POST /api/agent/sync`) for office enter/exit, Wi-Fi changes, sleep/wake, and hours-target met; one compact `health_ping` per hour (keeps `lastSeen` / Healthy status); activity ticks + daily summary flush on true day rollover (not every local pulse). Working from home is fine - office hours only accrue on allowlisted office SSIDs.
+
+**Presence guards (canary):** a single `pwcglb.com` network-profile reading is held and accepted only on a matching sample within 10 minutes (BUG-032); after a long sleep, office enter needs a live `netsh` SSID (BUG-031); a long-gap check-out uses the lid-close time (BUG-030).
 
 Help / release notes in the app: `/help#whats-new`.
 
