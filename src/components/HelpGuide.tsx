@@ -54,10 +54,15 @@ export function HelpGuide({ isLoggedIn, isAdmin, plannerEnabled = false }: HelpG
           </p>
           <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
             <li>
-              <strong>Today:</strong> desk clock, hours toward target, agent status, and check-in when Wi-Fi fails
+              <strong>Today:</strong> desk clock, hours toward target, agent status, a month calendar you can
+              click to open any past day, and check-in when Wi-Fi fails
             </li>
             <li>
               <strong>Reports:</strong> monthly progress, visit log, and correction requests
+            </li>
+            <li>
+              <strong>Notification bell:</strong> the bell in the header lists your in-app alerts, such as hours
+              met, agent problems, the planner digest, and arrival alerts
             </li>
             <li>
               <strong>Settings:</strong> install or update the agent, account details, and notification prefs
@@ -245,6 +250,44 @@ export function HelpGuide({ isLoggedIn, isAdmin, plannerEnabled = false }: HelpG
             looks old after wake from sleep.
           </p>
 
+          <h3 className="text-sm font-medium">Month calendar and past days</h3>
+          <p className="text-sm text-muted">
+            The calendar next to the desk clock shows the current month. A <strong>green circle</strong> is a day with
+            office time. Whether you met the daily hours target shows only in the hover text. Today has an orange ring,
+            the day you opened has a thicker ring, and future days cannot be opened. Only the current month is
+            clickable; for older days use <strong>Reports</strong>.
+          </p>
+          <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
+            <li>
+              Click a day to see its office hours, whether it counts as an office visit, whether you met the hours
+              target, first check-in, last check-out, number of visits, and agent uptime. Use{" "}
+              <strong>Back to today</strong> to return.
+            </li>
+            <li>
+              The day lists its visits. <strong>Update checkout</strong> fixes an estimated checkout yourself.{" "}
+              <strong>Ask admin</strong> sends a correction request for that visit.
+            </li>
+            <li>Pending requests for the day show on that day while they wait for an admin.</li>
+          </ul>
+
+          <h3 className="text-sm font-medium">Request a correction for a day</h3>
+          <p className="text-sm text-muted">
+            Under the day&apos;s visits, use <strong>Request a correction for this day</strong>. Every option needs
+            admin approval, and nothing changes until then:
+          </p>
+          <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
+            <li>
+              <strong>Mark day visited</strong> (only when the day has no office time): counts the day as an office
+              visit.
+            </li>
+            <li>
+              <strong>Add missed time</strong>: enter a check-in and check-out time for that day.
+            </li>
+            <li>
+              <strong>Something else</strong>: describe the problem in your own words.
+            </li>
+          </ul>
+
           <h3 className="text-sm font-medium">Check in and check out</h3>
           <p className="text-sm text-muted">
             When office Wi-Fi is wrong or missing, tap <strong>Check in</strong> on arrival and{" "}
@@ -263,7 +306,8 @@ export function HelpGuide({ isLoggedIn, isAdmin, plannerEnabled = false }: HelpG
           <p className="text-sm text-muted">
             Open <strong>Reports</strong> for monthly charts and calendars. On the <strong>Visits</strong> tab, review
             your log and use <strong>Report issue</strong> on a visit to request an admin correction. Track replies on
-            the <strong>Corrections</strong> tab.
+            the <strong>Corrections</strong> tab. Office days counted on Reports use the same presence rule as the
+            Today calendar.
           </p>
 
           <h3 className="text-sm font-medium">HR exemptions on the year calendar</h3>
@@ -456,7 +500,9 @@ export function HelpGuide({ isLoggedIn, isAdmin, plannerEnabled = false }: HelpG
                 At home or on Ethernet, a missing Wi-Fi name is normal when Status is Healthy - no action needed.
                 On site, the agent reads your WLAN name via netsh (IT may block Location). During captive portal
                 sign-in, Windows may briefly show <code>pwcglb.com</code> instead of <code>ExternalConnect</code>.
-                Wait for Wi-Fi to settle or use <strong>Check in</strong> on Today.
+                The agent does not start office time from a single <code>pwcglb.com</code> reading. It must see
+                the same name again on a later check within 10 minutes. Wait for Wi-Fi to settle or use{" "}
+                <strong>Check in</strong> on Today.
               </p>
             </div>
             <div>
@@ -470,13 +516,31 @@ export function HelpGuide({ isLoggedIn, isAdmin, plannerEnabled = false }: HelpG
               <p className="font-medium">After sleep or laptop wake</p>
               <p className="mt-1 text-muted">
                 Local pulses pause while asleep. After unlock, the agent syncs wake/resume promptly and continues
-                hourly health checks. Refresh Today if status still looks stale after a few minutes.
+                hourly health checks. After a long sleep, office time starts only when the laptop is on office
+                Wi-Fi right now, so turning on at home never starts a visit from an old network name. If a long
+                sleep ended a visit, the check-out is the time you closed the lid. Refresh Today if status still
+                looks stale after a few minutes.
               </p>
             </div>
             <div>
               <p className="font-medium">Hours stuck in the office</p>
               <p className="mt-1 text-muted">
                 Use manual check-in on Today. If it persists, report the visit or contact your pilot admin.
+              </p>
+            </div>
+            <div>
+              <p className="font-medium">A day is missing or the hours are wrong</p>
+              <p className="mt-1 text-muted">
+                Click the day on the Today calendar and use <strong>Request a correction for this day</strong>. For
+                days before this month, use <strong>Report issue</strong> on a visit under Reports → Visits, or
+                Contact admin.
+              </p>
+            </div>
+            <div>
+              <p className="font-medium">A day shows as visited but the target was not met</p>
+              <p className="mt-1 text-muted">
+                That is expected. Any office time on a day counts toward your monthly office days. The daily hours
+                target is tracked separately and only affects hours met, hours remaining, and alerts.
               </p>
             </div>
             <div>
@@ -521,8 +585,20 @@ export function HelpGuide({ isLoggedIn, isAdmin, plannerEnabled = false }: HelpG
             <li>You do not edit SSID names on your laptop.</li>
             <li>Manual check-in and check-out cover gaps when auto-detection fails.</li>
             <li>
+              <strong>Monthly office days:</strong> a day counts when you have any office time that day. The{" "}
+              5-hour daily target is separate and only drives hours met, hours remaining, and alerts.
+            </li>
+            <li>
+              A visit that runs past midnight is split at local midnight and counts toward both days.
+            </li>
+            <li>
               <strong>Not counted:</strong> VPN (for example GlobalProtect), home networks, and leaving office Wi-Fi
               (or a long gap without confirmed office pulses).
+            </li>
+            <li>
+              A single <code>pwcglb.com</code> reading is not enough to start office time. The agent waits for a
+              matching reading within 10 minutes. After a long sleep it also needs live office Wi-Fi, and the
+              check-out uses the time you closed the lid.
             </li>
             <li>
               On the laptop, pulses stay local every 2 minutes. Critical office in/out syncs immediately; an hourly

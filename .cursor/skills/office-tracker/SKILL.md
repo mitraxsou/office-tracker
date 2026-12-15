@@ -14,20 +14,34 @@ Internal pilot: track **≥5 hours/day in office** on PwC laptops, with a defaul
 ## Architecture
 
 ```
-Windows agent (PwC Office Pulse) → POST /api/heartbeat → Neon Postgres (Vercel)
-Web dashboard ← session cookie              Admin /admin ← role=admin
+Windows agent (canary or fleet-stable) -> POST /api/agent/sync (legacy /api/heartbeat)
+      -> Next.js on Vercel Hobby -> Neon Postgres
+Web (Today, Reports, Plan, Admin) <- session cookie; Admin /admin <- role=admin
 Config: GET /api/agent/config (Bearer token) - SSIDs & hours target server-side only
+Vercel cron: agent-alerts (daily) -> alerts, then offices sync, then plan digest; purge-heartbeats (daily)
+Offices sync <- Office Presence offices-export; Power Automate -> Teams alerts, OTP, digest
 ```
 
+- **Hosting:** Vercel **Hobby** (team `soumitra-pwc`) is the single active deploy path. Enterprise CDTR is sunset (reference only, see below). Do **not** use the Oracle Ubuntu VM for this project (workspace rule).
 - **Local dev:** Postgres via `.env.local`, `npm run dev` → http://localhost:3000
 - **Dev (Hobby):** `dev` → `office-tracker-dev` → https://office-tracker-dev.vercel.app
 - **Prod (Hobby):** `production` → `office-tracker` → https://office-tracker-theta.vercel.app
-- **Dev (Enterprise CDTR):** `dev` → `office-tracker-dev-9824` → https://office-tracker-dev-9824.vercel.app (same Neon as Hobby dev)
-- **Prod (Enterprise CDTR):** `production` → `office-tracker-prod` → https://office-tracker-prod.vercel.app (same Neon as Hobby prod)
-- **Enterprise env sync:** `.\scripts\sync-enterprise-env.ps1 -Profile dev|prod` - see `scripts/vercel-env-setup.md` and `docs/deploy-branches.md`
-- **SSO bypass for agent updates:** `.\scripts\setup-automation-bypass.ps1 -SyncEnv` - sets `VERCEL_AUTOMATION_BYPASS_SECRET` on both Enterprise projects; clients use header `x-vercel-protection-bypass`
-- **Workflow:** PR to `dev`, then PR `dev` → `production`. GitHub default branch is `dev`. See `docs/deploy-branches.md`
-- **Do not** reuse `lsc-impact-analyser-dashboard` Vercel project or point dev at prod Postgres
+- **Workflow:** feature branch (recently `planner-dev`) merged into `production` for release (for example merge `80f4327`); GitHub default branch is `dev`. Do not merge to `production` without user approval. See `docs/deploy-branches.md`
+- **Sunset (reference only):** Enterprise CDTR `office-tracker-dev-9824` and `office-tracker-prod`, `.\scripts\sync-enterprise-env.ps1`, `.\scripts\setup-automation-bypass.ps1`. Do not deploy there.
+- **Analytics:** Vercel Web Analytics is on the root layout (`@vercel/analytics`).
+- **Do not** reuse `lsc-impact-analyser-dashboard` Vercel project or point dev at prod Postgres. (Dev currently shares the prod database for planner testing, with `RUN_DB_SETUP_ON_DEPLOY=false`; see `docs/deploy-branches.md`.)
+
+### Crons (`vercel.json`, `src/lib/cron-jobs.ts`)
+
+- Only two Vercel crons (Hobby allows daily): `agent-alerts` at `0 10 * * *` (15:30 IST) and `purge-heartbeats` at `15 0 * * *`.
+- `agent-alerts` runs alert dispatch, then the Office Presence offices sync, then the plan digest. A failure in the nested steps never fails `agent-alerts`. `plan-digest` and `offices-sync` also exist as manual job names but are hidden from the admin settings list.
+- `DISABLE_CRON_JOBS=true` (dev) skips every run, including admin Run now. There is no weekly office schedule sync cron.
+
+### Agent rollout (canary and fleet-stable)
+
+- `agent/version.txt` (1.5.42) is the canary. `AppConfig.agentRolloutMode` defaults to `allowlist`; the allowlist is an Admin multi-select of users. Non-allowlisted users are told `agentFleetStableVersion` (code default `1.5.24`; the live value is in AppConfig). Logic: `src/lib/agent-rollout.ts`, panel `AdminAgentRolloutPanel`, report `AdminAgentVersionReport` (paginated Agent status on Users & tokens).
+- `PwCOfficePulseWatchdog` is an independent task (hourly and at logon) that repairs toward fleet-stable using `AgentReleaseArtifact` snapshots taken at promote time.
+- Merging to `production` does not roll the agent out. Promote only with explicit user approval (see **agent-auto-update**).
 
 ## Office presence rules
 
@@ -37,9 +51,14 @@ Config: GET /api/agent/config (Bearer token) - SSIDs & hours target server-side 
 | Manual visit / quick check-in | Public IP, gateway name |
 | Admin-corrected visits | Unknown SSID |
 
-- Heartbeat every **5 min by default** (admin configurable 2-60); gap **>15 min** ends visit
+- Agent runs a local pulse about every **2 min** on disk (task `PwCOfficePulse`). It syncs immediately on office enter/exit, Wi-Fi change, sleep/wake, and target met; sends one `health_ping` per hour; uploads ticks on day rollover. The admin `heartbeatIntervalMinutes` (default 5, range 2-60) is the server-configured check-in interval; a sync gap **>15 min** (visit gap) ends a visit
+- **Monthly office days:** any office presence that day counts (hours > 0, rounded to the minute). The **5h daily target** only drives hours met, remaining, and alerts. With points on (`pointsStartMonthKey`), the monthly target is points (default 8)
+- Overnight visits split at **local midnight** and count both days
+- A single `pwcglb.com` NetConnectionProfile reading is held (`pendingAnyOfficeSsid`) and accepted only on a matching sample within **10 min** (BUG-032)
+- After a long sleep, office enter needs a live `netsh` SSID (BUG-031). Long-gap checkout uses the lid-close time (BUG-030). VPN/virtual adapters never count
 - Timezone default: **Asia/Kolkata**
 - `vpnGateway` in heartbeat is **diagnostic only**
+- Day detail for the Today calendar: `src/lib/day-detail.ts`, `GET /api/user/day`, `src/components/dashboard/SelectedDayPanel.tsx`. Day correction requests go to `ManualVisitRequest` (Mark day visited, Add missed time) or `VisitCorrectionRequest` with `issueType = day:YYYY-MM-DD` (Something else)
 
 ## Windows agent (`agent/`)
 
@@ -48,12 +67,13 @@ Config: GET /api/agent/config (Bearer token) - SSIDs & hours target server-side 
 | File | Role |
 |---|---|
 | `install.ps1` | User-level install; optional `-RequireAdmin` for Program Files |
-| `office-heartbeat.ps1` | SSID + serial + POST heartbeat |
+| `office-heartbeat.ps1` | SSID + serial + `POST /api/agent/sync` (events, health_ping, tick upload) |
+| `watchdog/` | Independent `PwCOfficePulseWatchdog` task (hourly + logon) that repairs toward fleet-stable |
 | `run-heartbeat.vbs` | Hidden runner (no PowerShell popup) |
 | `uninstall.ps1` | Remove task, Startup shortcut, local files |
 | `update.ps1` | Refresh scripts; task name **PwCOfficePulse** |
 
-**Scheduled task:** `PwCOfficePulse` wakes every 2 min and sends only after the server-configured interval + Startup shortcut at logon.
+**Scheduled task:** `PwCOfficePulse` wakes every 2 min (local pulse on disk) and syncs on critical events (office enter/exit, Wi-Fi change, sleep/wake, target met), plus an hourly `health_ping` and a tick upload on day rollover; a Startup shortcut runs it at logon. Diagnostics: `%LOCALAPPDATA%\OfficeTracker\logs\last-run-summary.txt` (plain English) and `heartbeat.log` (`[DIAG/...]`).
 
 **SSID detection order** (PwC laptops often block Location by admin):
 1. `netsh wlan show interfaces` (actual WLAN SSID; prefer connected interface)
@@ -75,14 +95,18 @@ Normalize before send: strip ` (Unauthenticated)`, band suffixes (` 2`, ` 5`), a
 ## Roles
 
 ### User (`role=user`)
-- `/dashboard`, `/history`, `/settings`, `/help`
-- Settings: timezone, token, install/uninstall commands, read-only hours and monthly days targets, read-only registered laptops
+- `/dashboard` (Today), `/reports`, `/history`, `/settings`, `/help`, and `/plan` when `PLANNER_ENABLED=true`
+- Settings: timezone, token, install/uninstall commands, base office (planner), read-only hours and monthly days targets, read-only registered laptops
 - Cannot edit SSIDs, daily target, or device serials
 - Quick **Check in** / **Check out** when auto-detect fails
+- Click a day on the Today calendar (current month) for day stats and **Request a correction for this day** (needs admin approval)
+- In-app alerts show in the header bell
 
 ### Admin (`role=admin`)
 - `/admin` - all users, compliance charts, visit corrections, device removal
-- `/admin/settings` - global hours target, monthly office days target, office SSIDs
+- `/admin/settings` - global hours target, monthly office days target, points target and start month, release planner to all, office SSIDs, agent rollout panel, cron jobs
+- `/admin/locations` - locations, offices, points per day, office requests, planner pilot list, Office Presence Preview and Sync now
+- `/admin/inbox`, `/admin/visit-reports` (corrections queues), `/admin/guide` (admin SOP), `/admin/audit`
 - Audit log on admin actions
 
 **Breakglass admin:** env vars `BREAKGLASS_EMAIL` + `BREAKGLASS_PASSWORD` only (not hardcoded in source). Local dev example in `.env.local`.
@@ -90,7 +114,9 @@ Normalize before send: strip ` (Unauthenticated)`, band suffixes (` 2`, ` 5`), a
 ## Security (must preserve)
 
 - Agent tokens: **bcrypt hashes** in DB; plain token shown once via short-lived cookie flow
-- `/api/heartbeat`: rate limit (~30s), validate SSID/serial/timestamp length
+- `/api/agent/sync` and legacy `/api/heartbeat`: rate limit, validate SSID/serial/timestamp length
+- Cron routes (`/api/cron/*`) require the `CRON_SECRET` bearer
+- `OFFICE_PRESENCE_EXPORT_SECRET` and `POWER_AUTOMATE_WEBHOOK_SECRET` are env only; never log or echo them
 - `/api/agent/config`: **Bearer header only** (no token in query string)
 - `/api/agent/download`: authenticated session required
 - `install-command` must **not** silently regenerate tokens
@@ -115,7 +141,15 @@ See [reference.md](reference.md) for env vars and API routes.
 |---|---|
 | API routes | `src/app/api/` |
 | Auth / breakglass | `src/lib/auth.ts`, `src/lib/breakglass.ts`, `src/lib/agent-auth.ts` |
-| Heartbeat logic | `src/lib/heartbeat-service.ts`, `src/lib/visits.ts` |
+| Agent sync logic | `src/app/api/agent/sync/route.ts`, `src/lib/heartbeat-service.ts`, `src/lib/visits.ts` |
+| Day detail (Today calendar) | `src/lib/day-detail.ts`, `src/lib/day-detail-types.ts`, `src/app/api/user/day/route.ts`, `src/components/dashboard/SelectedDayPanel.tsx` |
+| Planner | `src/lib/planner/*`, `src/app/plan/page.tsx`, `src/components/planner/*`, `src/app/api/planner/*` |
+| Office Presence sync | `src/lib/planner/offices-sync.ts`, `src/components/AdminOfficePresenceSync.tsx`, `/api/admin/offices-sync`, `/api/cron/offices-sync` |
+| Locations / offices admin | `src/app/admin/locations/page.tsx`, `src/components/AdminLocationsManager.tsx`, `src/lib/planner/office-service.ts` |
+| Points | `src/lib/compliance-points.ts`, `src/lib/planner/office-points.ts` |
+| Crons | `vercel.json`, `src/lib/cron-jobs.ts`, `src/app/api/cron/*` |
+| Agent rollout | `src/lib/agent-rollout.ts`, `src/lib/agent-release-artifacts.ts`, `src/components/AdminAgentRolloutPanel.tsx`, `src/components/AdminAgentVersionReport.tsx` |
+| In-app docs | `src/lib/admin-guide-content.ts` (/admin/guide), `src/components/HelpGuide.tsx` (/help), `src/components/help-nav.ts` |
 | Admin reports | `src/lib/admin-reports.ts`, `src/components/AdminDashboard.tsx` |
 | Agent branding | `src/lib/agent-branding.ts` |
 | Schema | `prisma/schema.prisma` |
@@ -145,7 +179,13 @@ Past incidents and core guards live under `tests/bugs/` (`catalog.json` + fixtur
 
 ## Git commits
 
-Enterprise git deploys require commits authored by the PwC-linked Vercel identity. Use per-commit flags (do **not** permanently update `git config`):
+Recent deploying commits (including the `planner-dev` work and release `80f4327`) are authored `soumitrammandal-4446 <soumitra.m.mandal@pwc.com>`. Older commits used `mitraxsou`. Before committing, confirm what recent commits use:
+
+```powershell
+git log -5 --format='%an <%ae>'
+```
+
+Then commit with per-commit flags that match that identity (do **not** permanently update `git config`):
 
 ```bash
 git -c user.name="soumitrammandal-4446" -c user.email="soumitra.m.mandal@pwc.com" commit -m "your message"
@@ -153,13 +193,28 @@ git -c user.name="soumitrammandal-4446" -c user.email="soumitra.m.mandal@pwc.com
 
 - Do **not** auto-commit unless the user explicitly asks
 - Never use `SoumitraPWC`, `soumitra-dan`, or other authors for pushes that should deploy
-- Hobby deploys used `mitraxsou`; Enterprise uses the PwC email above (see `docs/deploy-branches.md`)
+- If a Hobby deploy is blocked for the author, check the Vercel project's Git settings before changing identity; the `mitraxsou` noreply identity (`16998608+mitraxsou@users.noreply.github.com`) is the older working fallback
 
-## After feature work (Enterprise deploy checklist)
+## Release flow (Hobby)
 
-When the user says **deploy**, **commit and deploy**, or approves release after feature work, run the full pipeline below. Do **not** deploy to paused Hobby projects (`soumitra-pwc` / `office-tracker-dev` / `office-tracker`).
+When the user says **deploy**, **commit and deploy**, or approves a release:
 
-### 1. Git (if commits are ready)
+```powershell
+git push origin planner-dev            # or the current feature branch
+git checkout production
+git pull origin production
+git merge planner-dev                  # release merge; needs user approval
+git push origin production             # auto-deploys office-tracker (Hobby)
+git checkout planner-dev
+```
+
+Push to `dev` auto-deploys `office-tracker-dev`. Then run the **Vercel deploy failure loop** below until both are READY. Merging to `production` never rolls the agent out to the fleet (agent targeting is the canary gate).
+
+## Enterprise deploy checklist (SUNSET, reference only)
+
+Enterprise CDTR (`pwc-us-adv-cdtr`) is sunset. Do **not** deploy there. This section and the Enterprise IDs are kept only for reference if it is ever reactivated.
+
+### 1. Git (Enterprise)
 
 ```powershell
 git push origin dev
@@ -170,7 +225,7 @@ git push origin production
 git checkout dev
 ```
 
-### 2. CLI deploy (git-triggered deploys are often BLOCKED on Enterprise)
+### 2. CLI deploy (git-triggered deploys were often BLOCKED on Enterprise)
 
 Requires `VERCEL_TOKEN` in the PowerShell session (https://vercel.com/account/tokens, scoped to `pwc-us-adv-cdtr`).
 
@@ -188,28 +243,23 @@ $env:VERCEL_PROJECT_ID = "prj_N8idhB3WNItVngojCQAmOT5bsnSI"
 npx vercel deploy --prod --yes --token $env:VERCEL_TOKEN
 ```
 
-### 3. Verify
-
-Confirm both deployments are **READY** and aliased:
+### 3. Verify (Enterprise, sunset)
 
 | Environment | Project | URL |
 |---|---|---|
 | Dev | `office-tracker-dev-9824` | https://office-tracker-dev-9824.vercel.app |
 | Prod | `office-tracker-prod` | https://office-tracker-prod.vercel.app |
 
-Use the Vercel API or inspector URL from CLI output. Check `/login` returns 200 or SSO redirect.
+### 4. Env sync (Enterprise, sunset)
 
-### 4. Env sync (when vars changed)
-
-- `.\scripts\sync-enterprise-env.ps1 -Profile dev|prod` copies env vars to Enterprise
+- `.\scripts\sync-enterprise-env.ps1 -Profile dev|prod` copied env vars to Enterprise
 - Script **never rotates** `AUTH_SECRET` when already set on Vercel (see `scripts/pull-enterprise-auth-secret.ps1`)
-- Full branch and project mapping: `docs/deploy-branches.md`
 
-### Rules
+### Rules (current)
 
-- Do **not** deploy Hobby `soumitra-pwc` projects (paused during Enterprise pilot)
+- Hobby `soumitra-pwc` is the active target. Do **not** deploy to Enterprise.
 - Do **not** merge to `production` without user approval unless they asked to deploy prod
-- Agent install commands on laptops use **Enterprise prod** `NEXT_PUBLIC_APP_URL` only
+- Agent install commands on laptops use the Hobby prod `NEXT_PUBLIC_APP_URL` (https://office-tracker-theta.vercel.app)
 - `prisma` provider **postgresql**; schema uses `POSTGRES_PRISMA_URL` + `POSTGRES_URL_NON_POOLING`
 
 ## Vercel deploy failure loop
@@ -232,7 +282,7 @@ Run this after any push/deploy, when the user reports a build failed, or before 
 | Dev | `dev` | `office-tracker-dev` | https://office-tracker-dev.vercel.app |
 | Prod | `production` | `office-tracker` | https://office-tracker-theta.vercel.app |
 
-Git push to `dev` / `production` triggers Hobby auto-deploy. Commits must use **mitraxsou** author (see [reference.md](reference.md)).
+Git push to `dev` / `production` triggers Hobby auto-deploy. Commit with the identity in **Git commits** above (see also [reference.md](reference.md)).
 
 ### 3. Common failures in this repo
 
@@ -246,8 +296,8 @@ Git push to `dev` / `production` triggers Hobby auto-deploy. Commits must use **
 1. Read the failed deployment log and identify the error.
 2. Fix code in the repo.
 3. `npm test` then `npm run build` locally when possible.
-4. Commit with mitraxsou author.
-5. Push `dev`, then merge and push `production` (or push both as the user requested).
+4. Commit with the per-commit identity from **Git commits** (only when the user asked to commit).
+5. Push the feature branch, then merge and push `production` (or push `dev` and `production` as the user requested).
 6. Recheck deployment status until **READY** on both dev and prod URLs (`/login` returns 200 or SSO redirect).
 
 ### 5. CLI redeploy when git deploy is stuck
@@ -275,7 +325,10 @@ Prefer git push when auto-deploy works; use CLI only when git-triggered deploys 
 - **Empty dashboard:** agent not installed or no heartbeats yet; browser cannot see Wi-Fi
 - **SSID none:** Location blocked; ensure NetConnectionProfile path in agent
 - **CSS broken:** verify `globals.css` has `@import "tailwindcss"`, clear `.next`, restart dev server
-- **401 heartbeat:** token regenerated without re-install; serial mismatch on wrong laptop
+- **401 on agent sync:** token regenerated without re-install; serial mismatch on wrong laptop
+- **Planner 404:** `PLANNER_ENABLED` is not `true` on that Vercel project
+- **Cron skipped on dev:** `DISABLE_CRON_JOBS=true` (expected). Admin Preview/Sync now on `/admin/locations` still works
+- **Merged to production but fleet agent unchanged:** expected; agent rollout is gated by the canary allowlist
 - **Vercel deploy fails immediately (Hobby):** cron expressions more frequent than once per day are rejected (`*/15 * * * *`, `0 * * * *`). Keep `vercel.json` crons daily or weekly.
 - **Git review tools fail:** need at least one commit; use full codebase read for initial audit
 

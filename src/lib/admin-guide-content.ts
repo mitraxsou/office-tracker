@@ -26,21 +26,22 @@ export const ADMIN_GUIDE_SECTIONS: GuideSection[] = [
       {
         type: "paragraph",
         text:
-          "My Office Pulse tracks whether pilot users spend at least the configured daily hours in the office (default 5 hours) and meet a monthly office-days target (default 8 days). A Windows agent on each PwC laptop syncs with the server on the admin-set interval (default 5 minutes), sending Wi-Fi events, activity ticks, and visit updates. The web app stores visits, compliance, and admin settings in Postgres (Neon on Vercel).",
+          "My Office Pulse tracks whether pilot users visit the office on enough days each month (default 8 days, or a points target once points are on) and how many hours they spend there against a daily target (default 5 hours). A Windows agent on each PwC laptop writes a local pulse about every 2 minutes and syncs to the server on office enter or exit, Wi-Fi change, sleep or wake, and when the daily target is met. It also sends one health ping per hour and uploads detailed activity ticks at day rollover. The agent runs either the canary build (allowlisted users) or the fleet-stable build (everyone else). The web app (Today, Reports, Plan, Admin) runs on Vercel Hobby and stores visits, compliance, planner data, and admin settings in Neon Postgres.",
       },
       {
         type: "diagram",
         lines: [
-          "  Windows agent (My Office Pulse)",
-          "       |  POST /api/agent/sync (events) or /api/heartbeat (legacy)",
+          "  Windows agent (canary or fleet-stable)",
+          "       |  POST /api/agent/sync (legacy: /api/heartbeat)",
           "       v",
-          "  Vercel / Next.js app  <---- session cookie ----  Web dashboard",
-          "       |",
-          "       v",
+          "  Next.js app on Vercel Hobby  <-- session cookie --  Web (Today, Reports, Plan, Admin)",
+          "       |        ^",
+          "       v        |  Vercel cron: agent-alerts daily, purge-heartbeats daily",
           "  Neon Postgres",
           "       ^",
-          "       |  Admin UI (/admin/*)  role=admin",
-          "  Config: GET /api/agent/config (Bearer token only)",
+          "       |-- offices sync <-- Office Presence offices-export",
+          "       |-- Power Automate: Teams alerts, OTP, planner digest",
+          "  Agent config: GET /api/agent/config (Bearer token only)",
         ],
       },
       {
@@ -51,7 +52,12 @@ export const ADMIN_GUIDE_SECTIONS: GuideSection[] = [
         type: "list",
         items: [
           "Counts as in-office: Wi-Fi SSID matches the global allowlist (OfficeConnect, ExternalConnect, pwcglb.com, or admin-configured names), manual check-in, or admin-corrected visits.",
-          "Does NOT count: VPN (GlobalProtect), home networks, unknown SSIDs.",
+          "Does NOT count: VPN (GlobalProtect), home networks, unknown SSIDs. VPN never counts, including a VPN adapter that reports pwcglb.com.",
+          "Monthly office days: any office presence on a day counts (hours greater than 0, rounded to the minute). The 5-hour daily target does not decide whether a day counts.",
+          "The daily target only drives hours met, hours remaining, and the hours_met and under-target alerts.",
+          "Overnight visits split at local midnight and count both days.",
+          "A single pwcglb.com reading from the network profile is held by the agent and accepted only when a matching sample follows within 10 minutes (BUG-032).",
+          "After a long sleep, office enter needs a live netsh SSID, not a stale name (BUG-031). Check-out after a long gap uses the time the lid was closed (BUG-030).",
           "Agent sync gap greater than the visit gap (default 15 minutes) ends the current visit.",
           "Default timezone: Asia/Kolkata. Users can request a timezone change; admins approve on the Corrections page.",
         ],
@@ -63,7 +69,7 @@ export const ADMIN_GUIDE_SECTIONS: GuideSection[] = [
       {
         type: "list",
         items: [
-          "User: dashboard, history, settings, help. Cannot edit SSIDs or global targets.",
+          "User: Today, Reports, Plan, Settings, Help. Cannot edit SSIDs or global targets.",
           "Admin: all /admin routes, global settings, user management, impersonation, audit log.",
           "Breakglass admin: env BREAKGLASS_EMAIL + BREAKGLASS_PASSWORD; recreated after a database reset.",
         ],
@@ -73,6 +79,8 @@ export const ADMIN_GUIDE_SECTIONS: GuideSection[] = [
         items: [
           { href: "/admin", label: "Admin reports" },
           { href: "/admin/settings", label: "Global settings" },
+          { href: "/admin/locations", label: "Locations and offices" },
+          { href: "/plan", label: "Office planner" },
           { href: "/help", label: "User help guide" },
         ],
       },
@@ -95,9 +103,12 @@ export const ADMIN_GUIDE_SECTIONS: GuideSection[] = [
         ordered: true,
         items: [
           "Open Admin reports. Check summary cards: in-office now, attended today, met target %, stale exclusions.",
-          "Review the Inbox for open user requests (visit corrections, timezone, profile, HR exemptions, laptop removal).",
+          "Review the Inbox for open user requests (visit corrections, manual visits, day correction requests from Today, timezone, profile, HR exemptions, laptop removal, office requests).",
           "Scan Agent follow-up panel for stale agents or users who need a nudge.",
           "Approve or deny pending requests on the Corrections page within 1 business day.",
+          "Open office requests (Inbox kind Office request) are handled on Locations and offices. Add the office or reject with a note.",
+          "On Locations and offices, check the Office Presence sync status: last run time, result, and any offices listed as Needs a city. Assign a city to each one.",
+          "On Users & tokens, check the Agent status panel (needs update, unknown) and confirm the canary soak laptop is on the canary version.",
         ],
       },
       {
@@ -109,7 +120,8 @@ export const ADMIN_GUIDE_SECTIONS: GuideSection[] = [
         ordered: true,
         items: [
           "Review org calendar view for the month. Spot patterns (low attendance days, stale agent clusters).",
-          "Check Global settings cron jobs: agent-alerts and purge-heartbeats should show Working or a recent manual run.",
+          "Check Global settings cron jobs: agent-alerts and purge-heartbeats should show Working or a recent manual run. Offices sync and the plan digest run inside agent-alerts and are not listed separately.",
+          "Open the planner pilot list on Locations and offices if you are still limiting digests and arrival alerts.",
           "Issue install tokens for new joiners or new laptops before they ask.",
           "Glance at Audit log for unexpected config changes or impersonation sessions.",
         ],
@@ -123,7 +135,8 @@ export const ADMIN_GUIDE_SECTIONS: GuideSection[] = [
         ordered: true,
         items: [
           "Export compliance data from Reports if your pilot needs a snapshot.",
-          "Review agent version report on Users & tokens. Push agent update to all devices after a release if needed.",
+          "Review the Agent status panel on Users & tokens. A new agent build goes to the canary allowlist first. Promote it to everyone only after soak and with explicit approval (see Agent rollout).",
+          "Review points settings (monthly points target, points start month) and the points per location before a month starts.",
           "Confirm legacy heartbeat retention and maintenance purges match your data policy.",
         ],
       },
@@ -326,7 +339,9 @@ export const ADMIN_GUIDE_SECTIONS: GuideSection[] = [
       {
         type: "list",
         items: [
-          "Visit correction: user disputes hours or missing visit. Review message, approve with edit, or deny.",
+          "Visit correction: user disputes hours or missing visit. Review message, approve with edit, or deny. This includes Something else requests from a day on Today (the message starts with the date).",
+          "Manual visit: user asks to add office time or mark a day visited, from History or from a day on Today. Approve to create the visit.",
+          "Office request: user asks for an office that is not listed in the planner. Handled on Locations and offices, not on Corrections.",
           "Timezone change: user requests a new IANA timezone. Approve to apply or deny.",
           "Token regenerate: anyone on Settings (including admins replacing their own token) must request first. Approve revokes the old token; the user must paste the new reinstall command from Settings. Admins helping another user can still reissue from that user's report.",
           "Profile change: user requests name or email update. Approve or deny.",
@@ -367,6 +382,7 @@ export const ADMIN_GUIDE_SECTIONS: GuideSection[] = [
         items: [
           { href: "/admin/inbox", label: "Open Inbox" },
           { href: "/admin/visit-reports", label: "Open Corrections" },
+          { href: "/admin/locations", label: "Open Locations and offices" },
         ],
       },
     ],
@@ -390,6 +406,20 @@ export const ADMIN_GUIDE_SECTIONS: GuideSection[] = [
           "Users submit manual check-ins and past visits from the dashboard. Nothing counts until approved.",
           "Approve to create the visit record. Reject with an optional note if the request is invalid.",
           "Admins can still add visits instantly from the user report without a request.",
+        ],
+      },
+      {
+        type: "subheading",
+        text: "Day correction requests from Today",
+      },
+      {
+        type: "list",
+        items: [
+          "On Today, a user clicks a day on the desk-clock calendar (current month only) and uses Request a correction for this day. Older days go through Reports.",
+          "Mark day visited: lands in the Manual visit queue (manual_visit) as a visit of the daily-target length starting at the user's office start time. Offered only when the day has no office time. Approve to count the day.",
+          "Add missed time: lands in the Manual visit queue with the check-in and check-out the user entered, in their timezone.",
+          "Something else: lands in the Visit corrections queue (visit_correction) as free text, prefixed with the date.",
+          "The user sees the pending request on that day. Visit rows on the day also have Ask admin (visit correction) and Update checkout, which the user applies to an estimated checkout without admin approval.",
         ],
       },
       {
@@ -434,6 +464,198 @@ export const ADMIN_GUIDE_SECTIONS: GuideSection[] = [
       {
         type: "links",
         items: [{ href: "/admin/visit-reports", label: "Open Corrections" }],
+      },
+    ],
+  },
+  {
+    id: "planner",
+    title: "Office planner and points",
+    blocks: [
+      {
+        type: "paragraph",
+        text:
+          "The office planner (/plan) lets users say which office they will be in and when, follow colleagues and locations, and see who is coming. It also adds an optional points-based monthly target. Admin setup is on Locations and offices (/admin/locations) and Global settings.",
+      },
+      {
+        type: "subheading",
+        text: "Switches and rollout",
+      },
+      {
+        type: "list",
+        items: [
+          "PLANNER_ENABLED=true (Vercel env) turns on the Plan page and the /api/planner routes. It is true on prod. When it is not true, /plan and the planner API return 404.",
+          "PLANNER_SCHEMA_ON_DEPLOY=true runs the additive, idempotent planner schema script during the build. It only adds tables and columns.",
+          "Planner pilot list (Locations and offices): digests and arrival alerts go only to users on this list until Release planner to all users is on in Global settings. The Plan page itself is open to everyone while PLANNER_ENABLED is true.",
+          "On dev, DISABLE_CRON_JOBS=true keeps the digest from running. See docs/deploy-branches.md, Planner dev environment.",
+        ],
+      },
+      {
+        type: "subheading",
+        text: "Locations, offices, and points",
+      },
+      {
+        type: "list",
+        items: [
+          "A location is a city (for example Pune). Each location has points per day. An office belongs to one location.",
+          "Offices synced from Office Presence carry their own points per day. An office value replaces its location value. Name, points, and active state of a synced office are read-only here; only its city can be changed. Offices you add by hand take points from their location.",
+          "A user's base office (Settings, Base office) is the default for plans, arrival alerts, and points. A change applies from the day it is made. An admin can also set it from the user record.",
+          "Today's office (Today page) lets a user tag a different office for that day.",
+          "Points month: set Points start month and Monthly points target in Global settings, Office planner. From that month the monthly target is points instead of days (default 8). Earlier months keep the days rule. Clear the month to keep days everywhere.",
+          "A counted day earns the points of its office once. With several offices in one day the highest value counts. A counted day with no office is worth 1 point.",
+          "Example: Pune 4 points per day means 2 days reach 8 points. Kolkata 1 point per day needs 8 days.",
+        ],
+      },
+      {
+        type: "subheading",
+        text: "Office requests",
+      },
+      {
+        type: "list",
+        items: [
+          "A user who cannot find their office uses Request a new office. It shows in the Inbox as Office request and on Locations and offices.",
+          "Approve by adding the office under the right location, or reject with a note.",
+        ],
+      },
+      {
+        type: "subheading",
+        text: "Follow, Who is coming, digest, and alerts",
+      },
+      {
+        type: "list",
+        items: [
+          "Users follow colleagues and subscribe to locations on the Colleagues tab. Who is coming lists the next 7 days. People a user does not follow show by first name only.",
+          "Digest: each evening, a summary of the next working day (Friday covers Monday) for the people and locations a user follows. Built from shared plans with fixed rules. It runs inside the agent-alerts cron and goes to the app, Teams, or both.",
+          "Arrival alert: followers get an in-app alert when a followed colleague arrives in the office. Each follower is told once per day.",
+          "Privacy: Share my plans off hides a user's plans from followers and location subscribers. Let colleagues follow me off blocks new follows and removes current followers. Users can turn off the digest and arrival alerts on the Digest tab.",
+        ],
+      },
+      {
+        type: "subheading",
+        text: "SOP: set up a new month or location",
+      },
+      {
+        type: "list",
+        ordered: true,
+        items: [
+          "Run Preview, then Sync now, on Locations and offices (see Office Presence office sync) so offices and points are current.",
+          "Assign a city to any office listed as Needs a city.",
+          "Check points per day on each location.",
+          "In Global settings, Office planner, confirm the points start month and the monthly points target.",
+          "Handle open office requests in the Inbox.",
+        ],
+      },
+      {
+        type: "troubleshooting",
+        items: [
+          {
+            problem: "Plan page returns 404",
+            fix: "PLANNER_ENABLED is not true on that environment. Set it in Vercel and redeploy.",
+          },
+          {
+            problem: "User never gets the evening digest",
+            fix: "Check they are on the pilot list or that Release planner to all users is on. Check their digest setting and channel on the Digest tab. The digest runs once a day inside agent-alerts, and not at all when DISABLE_CRON_JOBS=true.",
+          },
+          {
+            problem: "User cannot find their office in the picker",
+            fix: "The office is not active or not synced yet. Run Sync now, or handle their office request.",
+          },
+          {
+            problem: "Points month still shows 8 days",
+            fix: "Points start month is empty or later than that month. Set it in Global settings, Office planner.",
+          },
+        ],
+      },
+      {
+        type: "links",
+        items: [
+          { href: "/admin/locations", label: "Open Locations and offices" },
+          { href: "/admin/settings", label: "Open Global settings" },
+          { href: "/plan", label: "Open Plan" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "offices-sync",
+    title: "Office Presence office sync",
+    blocks: [
+      {
+        type: "paragraph",
+        text:
+          "Office Presence is the source of truth for an office's name, position, radius, and points per day. My Office Pulse pulls its offices export into Locations and Offices, so planner offices and points stay current without hand edits.",
+      },
+      {
+        type: "subheading",
+        text: "How it runs",
+      },
+      {
+        type: "list",
+        items: [
+          "Daily, inside the agent-alerts cron (15:30 IST), after the alerts and before the plan digest. A sync failure never fails agent-alerts.",
+          "On demand: Preview and Sync now on Locations and offices (/admin/locations). These call /api/admin/offices-sync, are not blocked by DISABLE_CRON_JOBS, and write to the audit log as offices_sync (Preview writes nothing).",
+          "Env: OFFICE_PRESENCE_URL (defaults to https://office-presence-psi.vercel.app) and OFFICE_PRESENCE_EXPORT_SECRET (Office Presence's CRON_SECRET). With no secret set the sync reports not configured and makes no request.",
+        ],
+      },
+      {
+        type: "subheading",
+        text: "What a sync changes",
+      },
+      {
+        type: "list",
+        items: [
+          "Creates offices that are new in Office Presence. The city is matched by whole-word location name in the address. No single match puts the office in an Unassigned location and lists it as Needs a city.",
+          "Adopts an existing hand-made office with the same name (keeps its city), updates name, points, position, and radius, and reactivates or deactivates offices to match Office Presence.",
+          "Never deletes an office and never changes the city of an office that is already synced.",
+          "Guardrail: if Office Presence returns no usable offices while synced offices exist, or the sync would deactivate more than half of the active synced offices, nothing is changed unless an admin forces it.",
+        ],
+      },
+      {
+        type: "subheading",
+        text: "SOP",
+      },
+      {
+        type: "list",
+        ordered: true,
+        items: [
+          "Open Locations and offices and read the sync status: last run, source (admin or cron), result, counts.",
+          "Click Preview to see the planned changes. Nothing is written.",
+          "Click Sync now to apply. Read the counts and any skipped rows.",
+          "Assign a city to each office that Needs a city.",
+          "On dev, which shares the prod database, Sync now writes real office rows. Take a Neon snapshot first.",
+        ],
+      },
+      {
+        type: "troubleshooting",
+        items: [
+          {
+            problem: "Sync says not configured",
+            fix: "OFFICE_PRESENCE_EXPORT_SECRET is not set on this Vercel project. Set it to Office Presence's CRON_SECRET in the Vercel dashboard and redeploy.",
+          },
+          {
+            problem: "Sync fails with an HTTP error or timeout",
+            fix: "Check OFFICE_PRESENCE_URL and that Office Presence is up. The fetch times out after 10 seconds. A 401 or 403 usually means the secret does not match Office Presence's CRON_SECRET.",
+          },
+          {
+            problem: "Sync refused (guardrail)",
+            fix: "The sync would deactivate more than half of the active synced offices, or Office Presence sent nothing usable. Check the Office Presence export first. Force only when the change is expected.",
+          },
+          {
+            problem: "Offices are listed as Needs a city",
+            fix: "The address did not match exactly one location name. Assign the city in the Needs a city list, or add the missing location first.",
+          },
+          {
+            problem: "An office name or points will not edit",
+            fix: "It is synced. Change it in Office Presence and sync again. Only the city can be changed here.",
+          },
+          {
+            problem: "Scheduled sync did not run on dev",
+            fix: "DISABLE_CRON_JOBS=true on dev blocks the scheduled run. Use Preview and Sync now.",
+          },
+        ],
+      },
+      {
+        type: "links",
+        items: [{ href: "/admin/locations", label: "Open Locations and offices" }],
       },
     ],
   },
@@ -562,10 +784,13 @@ export const ADMIN_GUIDE_SECTIONS: GuideSection[] = [
       {
         type: "list",
         items: [
-          "Agent alerts: daily Power Automate dispatch for eligible Teams alerts (Vercel Hobby: once per day max).",
-          "Purge heartbeats: deletes raw legacy heartbeats older than retention; visits and activity ticks kept.",
-          "Office schedule sync: weekly inference of office schedules from visit history.",
+          "Two Vercel crons exist (vercel.json): agent-alerts daily at 10:00 UTC (15:30 IST) and purge-heartbeats daily at 00:15 UTC (05:45 IST). Vercel Hobby allows one run per day per cron.",
+          "Agent alerts: Power Automate dispatch for eligible Teams alerts. After the alerts it runs the Office Presence offices sync, then the planner evening digest. A failure in the sync or the digest never fails agent-alerts; the error is recorded in the run summary.",
+          "Purge heartbeats: deletes raw legacy heartbeats and activity ticks older than retention. Visits and per-day API-hit totals are kept.",
+          "The settings page lists only these two top-level jobs. Offices sync and the plan digest run inside agent-alerts and are hidden from the list.",
+          "There is no weekly office schedule sync cron.",
           "Run now: manual trigger for testing. Health: Working, Never run, Overdue, Failed.",
+          "DISABLE_CRON_JOBS=true (set on dev) makes every scheduled and manual run skip without writing a run record. Do not set it on prod.",
         ],
       },
       {
@@ -575,9 +800,9 @@ export const ADMIN_GUIDE_SECTIONS: GuideSection[] = [
       {
         type: "list",
         items: [
-          "Set POWER_AUTOMATE_WEBHOOK_SECRET in Vercel on both dev and prod projects.",
+          "Set POWER_AUTOMATE_WEBHOOK_SECRET in Vercel on both dev and prod projects. It is env-only and is not stored in the database.",
           "Webhook URL lives in POWER_AUTOMATE_WEBHOOK_URL env (never shown in UI).",
-          "Secrets are env-only; the Generate new secret button is disabled when the env var is set.",
+          "The Generate new secret button is disabled when the env var is set.",
           "Send test notification to your admin email.",
         ],
       },
@@ -651,7 +876,7 @@ export const ADMIN_GUIDE_SECTIONS: GuideSection[] = [
       {
         type: "paragraph",
         text:
-          "Alerts can go to the in-app notification corner, Microsoft Teams (via Power Automate), or both depending on user prefs and alert type.",
+          "Alerts can go to the in-app notifications (the bell in the header), Microsoft Teams (via Power Automate), or both depending on user prefs and alert type. Admins also get a separate inbox count in the header for open requests.",
       },
       {
         type: "subheading",
@@ -681,6 +906,9 @@ export const ADMIN_GUIDE_SECTIONS: GuideSection[] = [
           "not_in_office: reminder when expected in office but no presence.",
           "agent_stale: no agent sync or activity within grace period.",
           "custom: admin-sent message from user profile.",
+          "Planner digest: evening summary of the next working day (Friday covers Monday) for the people and locations a user follows. Delivered to the app, Teams, or both, per the user's digest channel. Sent from the agent-alerts cron.",
+          "Planner arrival alert: tells followers that a colleague is in the office today. In-app only (the bell). Sent once per follower per day.",
+          "Digests and arrival alerts go only to planner pilot users until Release planner to all users is on in Global settings.",
         ],
       },
       {
@@ -780,7 +1008,7 @@ export const ADMIN_GUIDE_SECTIONS: GuideSection[] = [
       {
         type: "paragraph",
         text:
-          "The Windows agent (My Office Pulse) wakes every 2 minutes via scheduled task PwCOfficePulse and syncs on the admin-set check-in interval (5 minutes by default). Users install via setup command from Settings (no zip required). No IT admin rights required for default install to %LOCALAPPDATA%\\OfficeTracker\\.",
+          "The Windows agent (My Office Pulse) wakes every 2 minutes via scheduled task PwCOfficePulse and records a local pulse on disk. It syncs immediately on office enter or exit, Wi-Fi change, sleep or wake, and when the daily target is met. It sends one compact health_ping per hour so the laptop stays Healthy, and uploads activity ticks and the daily summary on true day rollover. A separate task, PwCOfficePulseWatchdog, repairs a broken agent (see Agent rollout). Users install via setup command from Settings. No IT admin rights required for default install to %LOCALAPPDATA%\\OfficeTracker\\.",
       },
       {
         type: "subheading",
@@ -824,7 +1052,23 @@ export const ADMIN_GUIDE_SECTIONS: GuideSection[] = [
           },
           {
             problem: "Agent version outdated",
-            fix: "User runs setup command from Settings, or admin pushes update to all devices. Device picks up on next agent sync.",
+            fix: "Check the Agent status panel on Users & tokens first. A laptop outside the canary allowlist is compared to fleet-stable, so it is Current when it runs fleet-stable even if the repo version is newer. If it is truly behind its target, the user runs the update command from Settings. Do not use Push agent update to all devices during a canary soak.",
+          },
+          {
+            problem: "Office time started at home after turning the laptop on",
+            fix: "After a long sleep the agent needs a live netsh SSID before office enter (BUG-031), so a stale pwcglb.com name cannot start a visit. This is in the canary build (1.5.39 and later) and reaches the fleet only after promote. Fix the visit on the user report.",
+          },
+          {
+            problem: "Visit started from a single pwcglb.com reading",
+            fix: "The canary build (1.5.42) holds the first pwcglb.com network-profile reading and accepts it only when a matching sample follows within 10 minutes (BUG-032). Laptops still on fleet-stable do not have this yet. Correct the visit on the user report.",
+          },
+          {
+            problem: "Check-out time is the next morning after a long sleep",
+            fix: "The canary build (1.5.35 and later) closes the visit at the lid-close time (BUG-030). Laptops still on fleet-stable can stamp a later time. Correct the visit on the user report.",
+          },
+          {
+            problem: "Need to see what the agent decided on a laptop",
+            fix: "Ask the user for %LOCALAPPDATA%\\OfficeTracker\\logs\\last-run-summary.txt first. It says in plain English whether the agent woke from a long sleep, whether office Wi-Fi was confirmed, and whether office time started or was skipped. heartbeat.log has [DIAG/...] lines for the same decisions.",
           },
         ],
       },
@@ -868,6 +1112,95 @@ export const ADMIN_GUIDE_SECTIONS: GuideSection[] = [
     ],
   },
   {
+    id: "agent-rollout",
+    title: "Agent rollout (canary and fleet-stable)",
+    blocks: [
+      {
+        type: "paragraph",
+        text:
+          "A new agent build does not go to every laptop. The server hands each user one of two target versions. Allowlisted users (the canary soak group) get the canary build, which is always the agent version in the deployed repo (agent/version.txt). Everyone else gets the fleet-stable version stored in Global settings. A laptop only updates when it is behind its own target. Merging a release to production does not roll the agent out to the fleet.",
+      },
+      {
+        type: "subheading",
+        text: "Controls (Global settings, Agent rollout)",
+      },
+      {
+        type: "list",
+        items: [
+          "Rollout mode: allowlist (default) or everyone. In allowlist mode only the canary allowlist gets the canary version.",
+          "Canary allowlist: a multi-select of users. The default is the soak owner, soumitra.m.mandal@pwc.com. The canary version itself cannot be edited; it follows the deployed repo.",
+          "Fleet-stable version: the build everyone outside the allowlist is told to run. The code default is 1.5.24; read the live value on the Agent status panel.",
+          "Promote canary to everyone: copies the canary version into fleet-stable, sets mode to everyone, and snapshots the reviewed agent files for the watchdog. Needs the confirm box. It is recorded in Audit as agent_rollout_promote_everyone.",
+          "Push agent update to all devices (Pilot controls) and the per-device force update queue a repair for laptops. Do not use them during a canary soak.",
+        ],
+      },
+      {
+        type: "subheading",
+        text: "Agent status (Users & tokens)",
+      },
+      {
+        type: "list",
+        items: [
+          "Paginated table of every laptop: installed version, expected version for that user, status (Current, Needs update, Unknown), and a Canary allowlist tag.",
+          "Laptops outside the allowlist are compared to fleet-stable only. Canary is not their target, so a fleet laptop on fleet-stable is Current.",
+          "The panel never queues an update. It is a read-only report.",
+        ],
+      },
+      {
+        type: "subheading",
+        text: "Watchdog",
+      },
+      {
+        type: "list",
+        items: [
+          "PwCOfficePulseWatchdog is a second scheduled task, separate from PwCOfficePulse. It runs hourly and at logon, and repairs a laptop whose agent is behind or broken.",
+          "It targets the fleet-stable version, not the canary, and downloads from the immutable snapshot taken at promote time, so a later canary deploy cannot leak into a repair.",
+          "Routine update, setup, and reinstall leave an existing watchdog alone. Replacing it is a separate, explicit operation.",
+        ],
+      },
+      {
+        type: "subheading",
+        text: "SOP: ship a new agent build",
+      },
+      {
+        type: "list",
+        ordered: true,
+        items: [
+          "Confirm mode is allowlist and the fleet-stable version is unchanged before the release deploys. Check the Agent status panel.",
+          "Deploy the release. Only the canary allowlist picks up the new version.",
+          "Soak on the canary laptop for a few days. Confirm version.txt in %LOCALAPPDATA%\\OfficeTracker matches the build, a fresh START v... line appears in logs\\heartbeat.log within about 3 minutes, the dashboard shows a recent sync, and the soft-update log lines still appear when the server version is newer.",
+          "Watch Admin reports and Agent follow-up for stale or odd canary users.",
+          "Promote only when the owner explicitly approves fleet rollout. Do not promote, set mode to everyone, or push a forced update on your own judgement.",
+          "After promote, check the Agent status panel until laptops move to Current. Laptops that cannot sync need Copy update command from Settings.",
+        ],
+      },
+      {
+        type: "troubleshooting",
+        items: [
+          {
+            problem: "Canary laptop is not picking up the new version",
+            fix: "Confirm the user is on the canary allowlist (Canary allowlist tag on Agent status) and that the deployment is live. The laptop updates on its next sync or hourly update check. If it is stuck, run Copy update command from Settings on that laptop.",
+          },
+          {
+            problem: "Fleet laptops show Needs update after a release",
+            fix: "They are compared to fleet-stable, not the canary. If the installed version is below fleet-stable, the laptop is behind. Ask the user for Copy update command, or let the watchdog repair it.",
+          },
+          {
+            problem: "Many laptops stopped syncing after an agent change",
+            fix: "The agent runs from a .txt copy with Invoke-Expression, so a parse error silences a laptop. Check logs\\heartbeat.log for the last START line and parse the .txt. Laptops cannot self-heal from a broken build until someone runs Copy update command, or the watchdog repairs them. Do not ship another fleet change while investigating.",
+          },
+        ],
+      },
+      {
+        type: "links",
+        items: [
+          { href: "/admin/settings", label: "Open Global settings" },
+          { href: "/admin/users", label: "Open Users & tokens (Agent status)" },
+        ],
+      },
+    ],
+  },
+  {
     id: "faq",
     title: "FAQ",
     blocks: [
@@ -882,8 +1215,11 @@ export const ADMIN_GUIDE_SECTIONS: GuideSection[] = [
           "Q: Can we delete one user without reset? A: Use user management; there is no single-click delete in the guide UI. Database reset wipes everything.",
           "Q: Who can access /admin? A: Only users with role=admin. Breakglass account is always admin.",
           "Q: How do we add a second admin? A: Create or edit user and set role to admin.",
-          "Q: Where are secrets stored? A: Agent tokens are bcrypt hashes. Webhook secret in DB. BREAKGLASS and AUTH_SECRET in Vercel env only.",
+          "Q: Where are secrets stored? A: Agent tokens are bcrypt hashes. The Power Automate webhook secret (POWER_AUTOMATE_WEBHOOK_SECRET), BREAKGLASS, AUTH_SECRET, CRON_SECRET, and OFFICE_PRESENCE_EXPORT_SECRET live in Vercel env only, not in the database.",
           "Q: Can cron run more than once a day on Vercel Hobby? A: No. Hourly crons are rejected. Use daily schedules or manual Run now.",
+          "Q: Does a day under 5 hours count toward the monthly office days? A: Yes. Any office presence that day counts. The 5 hour target only drives hours met, remaining hours, and alerts.",
+          "Q: Does merging to production roll the new agent out to everyone? A: No. Agent targeting is separate. Only allowlisted canary users pull a new agent build until an admin promotes it.",
+          "Q: Where does the planner get its office list? A: From Locations and offices. Offices can be added by hand or synced daily from Office Presence.",
         ],
       },
     ],
