@@ -50,10 +50,13 @@ export function VisitList({
   visits,
   timezone = DEFAULT_TIMEZONE,
   showActions = true,
+  onActionComplete,
 }: {
   visits: Visit[];
   timezone?: string;
   showActions?: boolean;
+  /** Called after a delete, report, or checkout change succeeds (for client-fetched views). */
+  onActionComplete?: () => void;
 }) {
   const router = useRouter();
   const [reportingId, setReportingId] = useState<string | null>(null);
@@ -100,6 +103,7 @@ export function VisitList({
     }
     setActionSuccess("Manual check-in deleted.");
     router.refresh();
+    onActionComplete?.();
   }
 
   async function handleReport(visitId: string) {
@@ -128,6 +132,7 @@ export function VisitList({
       "Correction request sent. Track status under Reports → Corrections.",
     );
     router.refresh();
+    onActionComplete?.();
   }
 
   async function handleSelfCorrect(visitId: string) {
@@ -153,6 +158,7 @@ export function VisitList({
     setEditEndLocal("");
     setActionSuccess("Checkout time updated.");
     router.refresh();
+    onActionComplete?.();
   }
 
   return (

@@ -1,4 +1,4 @@
-export const APP_VERSION = "1.5.42";
+export const APP_VERSION = "1.5.43";
 
 export type AppRelease = {
   version: string;
@@ -10,6 +10,19 @@ export type AppRelease = {
 export const APP_CHANGELOG: readonly AppRelease[] = [
   {
     version: APP_VERSION,
+    date: "2026-12-16",
+    userBullets: [
+      "The Today calendar is clickable: pick any past day this month to see its office hours, visits, first in, last out, and agent uptime, then use Back to today to return.",
+      "Days you visited are circled in green, today has an orange ring, and future days are disabled.",
+      "Each day has a correction form with three request types: Mark day visited, Add missed time, and Something else. All three are sent for approval, and pending requests show on that day.",
+    ],
+    adminBullets: [
+      "New session route GET /api/user/day?day=YYYY-MM-DD builds the day view from the same day-span rules as the monthly calendar and reports (no agent or schema change).",
+      "Day requests land in the existing queues: Mark day visited and Add missed time create manual visit requests (Manual visit requests queue); Something else and per-visit reports create visit correction requests (Corrections queue, issue type tagged with the day).",
+    ],
+  },
+  {
+    version: "1.5.42",
     date: "2026-11-17",
     userBullets: [
       "A single pwcglb.com network-profile reading no longer starts office time. That name must still be connected on the next check within 10 minutes.",

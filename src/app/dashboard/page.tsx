@@ -261,6 +261,7 @@ export default async function DashboardPage() {
           dayKey={summary.dayKey}
           monthKey={monthlyProgress.monthKey}
           monthDays={monthlyProgress.days}
+          officeStartTime={notificationPrefs.officeStartTime}
           todayStats={{
             totalHours: summary.liveHours,
             confirmedHours: summary.confirmedHours,

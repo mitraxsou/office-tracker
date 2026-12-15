@@ -21,6 +21,12 @@ import {
 import type { MonthlyProgressDay } from "@/lib/monthly-progress";
 import { DashboardRefreshButton } from "@/components/DashboardRefreshButton";
 import { DeskClockCalendar } from "./DeskClockCalendar";
+import {
+  formatDayHeading,
+  SelectedDayCorrections,
+  SelectedDayStatsGrid,
+  useSelectedDayDetail,
+} from "./SelectedDayPanel";
 import { DashboardMiniStat, type StatusTone } from "@/components/dashboard/DashboardMiniStat";
 import { dashboardOfficeTimeSegments } from "@/lib/dashboard-live-hours";
 import { formatHoursHms, formatTime, idealCheckoutAt } from "@/lib/visits";
@@ -56,22 +62,41 @@ type DeskClockPanelProps = {
   monthKey: string;
   monthDays: MonthlyProgressDay[];
   todayStats: DeskClockTodayStats;
+  /** HH:mm default check-in used when requesting a whole day as visited. */
+  officeStartTime: string;
 };
 
 function DeskClockTodayHeader({
   dayKey,
   settingsControl,
+  selectedDayKey = null,
+  onBackToToday,
 }: {
   dayKey: string;
   settingsControl?: ReactNode;
+  selectedDayKey?: string | null;
+  onBackToToday?: () => void;
 }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 px-4 pb-3 pt-3">
       <div>
-        <h1 className="text-xl font-semibold sm:text-2xl">Today</h1>
-        <p className="text-xs text-muted sm:text-sm">{dayKey} · Your hours only</p>
+        <h1 className="text-xl font-semibold sm:text-2xl">
+          {selectedDayKey ? formatDayHeading(selectedDayKey) : "Today"}
+        </h1>
+        <p className="text-xs text-muted sm:text-sm">
+          {selectedDayKey ?? dayKey} · Your hours only
+        </p>
       </div>
       <div className="flex items-center gap-2">
+        {selectedDayKey && onBackToToday && (
+          <button
+            type="button"
+            className="btn-secondary px-3 py-1.5 text-sm"
+            onClick={onBackToToday}
+          >
+            Back to today
+          </button>
+        )}
         <DashboardRefreshButton />
         {settingsControl}
       </div>
@@ -106,7 +131,10 @@ export function DeskClockPanel({
   monthKey,
   monthDays,
   todayStats,
+  officeStartTime,
 }: DeskClockPanelProps) {
+  const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
+  const dayState = useSelectedDayDetail(selectedDayKey);
   const [mounted, setMounted] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const [settings, setSettings] = useState<DeskClockSettings>(DEFAULT_DESK_CLOCK_SETTINGS);
@@ -193,6 +221,8 @@ export function DeskClockPanel({
       <div ref={settingsRegionRef} className="border-b border-[var(--border)]">
         <DeskClockTodayHeader
           dayKey={dayKey}
+          selectedDayKey={selectedDayKey}
+          onBackToToday={() => setSelectedDayKey(null)}
           settingsControl={
             <button
               type="button"
@@ -230,13 +260,32 @@ export function DeskClockPanel({
             />
           )}
         </div>
-        <DeskClockTodayStatsGrid timezone={timezone} stats={todayStats} now={now} />
+        {selectedDayKey ? (
+          <SelectedDayStatsGrid dayKey={selectedDayKey} state={dayState} timezone={timezone} />
+        ) : (
+          <DeskClockTodayStatsGrid timezone={timezone} stats={todayStats} now={now} />
+        )}
         {settings.showCalendar && (
           <div className="shrink-0 lg:ml-auto">
-            <DeskClockCalendar monthKey={monthKey} todayKey={dayKey} monthDays={monthDays} />
+            <DeskClockCalendar
+              monthKey={monthKey}
+              todayKey={dayKey}
+              monthDays={monthDays}
+              selectedDayKey={selectedDayKey}
+              onSelectDay={setSelectedDayKey}
+              hoursTarget={todayStats.targetHours}
+            />
           </div>
         )}
       </div>
+      {selectedDayKey && (
+        <SelectedDayCorrections
+          dayKey={selectedDayKey}
+          state={dayState}
+          timezone={timezone}
+          officeStartTime={officeStartTime}
+        />
+      )}
     </section>
   );
 }

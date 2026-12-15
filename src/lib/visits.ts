@@ -435,6 +435,16 @@ export function daySpanMsForDay(
   return Math.min(firstLastMsFromIntervals(officeIntervalsForDay(visits, params)), MS_PER_DAY);
 }
 
+/** Last check-out instant for the day (same intervals as daySpanMsForDay), or null. */
+export function lastOfficeOutMsForDay(
+  visits: VisitForDaySpan[],
+  params: DaySpanParams,
+): number | null {
+  const intervals = officeIntervalsForDay(visits, params);
+  if (intervals.length === 0) return null;
+  return intervals.reduce((max, i) => Math.max(max, i.end), intervals[0].end);
+}
+
 export function daySpanHoursForDay(
   visits: VisitForDaySpan[],
   params: DaySpanParams
