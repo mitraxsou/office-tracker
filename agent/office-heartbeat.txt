@@ -20,7 +20,7 @@ $LongGapResumeMinutes = 30
 # A first NetConnectionProfileAny office name is held until the same name
 # is read again inside this window (a one-tick blip never checks in).
 $PendingAnyOfficeConfirmMinutes = 10
-$AgentScriptVersion = "1.5.42"
+$AgentScriptVersion = "1.5.43"
 # Observe-only facts for last-run-summary.txt (never alters presence logic).
 $script:RunDiagFacts = @{
     VisitAction = "none"

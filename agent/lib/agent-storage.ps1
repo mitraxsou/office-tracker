@@ -57,7 +57,10 @@ function Invoke-TruncateLogFileTail {
     if ($item.Length -le $KeepBytes) { return [long]0 }
 
     $removed = [long]0
+    # Read the tail and release the handle before writing: Set-Content cannot
+    # replace the file while this process still holds it open.
     $fs = $null
+    $buffer = $null
     try {
         $fs = [System.IO.File]::Open(
             $Path,
@@ -67,22 +70,23 @@ function Invoke-TruncateLogFileTail {
         )
         $start = [Math]::Max([long]0, $fs.Length - $KeepBytes)
         $readLen = [int]($fs.Length - $start)
-        $fs.Seek($start, [System.IO.FileSeekOrigin]::Begin) | Out-Null
+        $fs.Seek($start, [System.IO.SeekOrigin]::Begin) | Out-Null
         $buffer = New-Object byte[] $readLen
         [void]$fs.Read($buffer, 0, $readLen)
-        $text = [System.Text.Encoding]::UTF8.GetString($buffer)
-        $firstNewline = $text.IndexOf("`n")
-        if ($firstNewline -ge 0) {
-            $text = $text.Substring($firstNewline + 1)
-        }
-        $header = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') LOG truncated; kept last $KeepBytes bytes`n"
-        $newContent = $header + $text
-        Set-Content -LiteralPath $Path -Value $newContent -Encoding UTF8
-        $removed = $item.Length - [System.Text.Encoding]::UTF8.GetByteCount($newContent)
-        if ($removed -lt 0) { $removed = $item.Length }
     } finally {
         if ($fs) { $fs.Dispose() }
     }
+
+    $text = [System.Text.Encoding]::UTF8.GetString($buffer)
+    $firstNewline = $text.IndexOf("`n")
+    if ($firstNewline -ge 0) {
+        $text = $text.Substring($firstNewline + 1)
+    }
+    $header = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') LOG truncated; kept last $KeepBytes bytes`n"
+    $newContent = $header + $text
+    Set-Content -LiteralPath $Path -Value $newContent -Encoding UTF8
+    $removed = $item.Length - [System.Text.Encoding]::UTF8.GetByteCount($newContent)
+    if ($removed -lt 0) { $removed = $item.Length }
     return $removed
 }
 
@@ -110,18 +114,21 @@ function Invoke-AgentLogMaintenance {
         }
     }
 
+    # Re-list on every pass: cached FileInfo lengths go stale after a truncate.
     $total = Get-DirectorySizeBytes -Dir $logDir
-    while ($total -gt $script:AgentLogTrimTargetBytes -and $files.Count -gt 0) {
-        $target = $files | Sort-Object Length -Descending | Select-Object -First 1
+    while ($total -gt $script:AgentLogTrimTargetBytes) {
+        $target = Get-ChildItem -LiteralPath $logDir -File -Filter "*.log" -ErrorAction SilentlyContinue |
+            Sort-Object Length -Descending | Select-Object -First 1
         if (-not $target) { break }
+        $removed = [long]0
         if ($target.Length -gt 64 * 1024) {
-            $removed = Invoke-TruncateLogFileTail -Path $target.FullName -KeepBytes 256 * 1024
-            if ($removed -le 0) { break }
+            $removed = Invoke-TruncateLogFileTail -Path $target.FullName -KeepBytes (256 * 1024)
+        }
+        if ($removed -gt 0) {
             & $Log "MAINTENANCE truncated $($target.Name) again removed ${removed}B"
         } else {
             Remove-Item -LiteralPath $target.FullName -Force -ErrorAction SilentlyContinue
             & $Log "MAINTENANCE deleted $($target.Name)"
-            $files = @($files | Where-Object { $_.FullName -ne $target.FullName })
         }
         $total = Get-DirectorySizeBytes -Dir $logDir
     }
