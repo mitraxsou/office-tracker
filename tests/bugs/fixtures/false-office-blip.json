@@ -14,7 +14,7 @@
     "SKIP visit_start: open visit already exists",
     "InterfaceAlias = [string]$anyProfile.InterfaceAlias"
   ],
-  "agentVersion": "1.5.42",
+  "agentVersion": "1.5.43",
   "callBeforeOfficeEnter": [
     "Resolve-TransientAnyOfficeReading -SyncState $syncState -Ssid $ssid",
     "$isOfficeNow = Test-IsOfficeSsid -Ssid $ssid -ServerConfig $serverConfig"
